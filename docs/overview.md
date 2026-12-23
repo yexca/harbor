@@ -22,7 +22,7 @@ discovery, media proxy, multi-user account model, or cloud synchronization.
 A single Go process serves embedded browser assets and a same-origin JSON API.
 It uses the Go standard library, local assets, and a single data directory.
 No database server, Node.js runtime, frontend bundler, or external CDN is needed
-to run Harbor. Developer checks use Node.js without npm packages.
+to run Harbor. Building from source uses Node.js and the TypeScript compiler.
 
 One process owns each data directory. The collection is readable by every
 visitor; the optional password controls changes. Appearance belongs to each

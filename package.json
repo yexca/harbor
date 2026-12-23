@@ -1,0 +1,8 @@
+{
+  "name": "harbor",
+  "private": true,
+  "description": "Development tooling for the Harbor browser script. Nothing here ships at runtime.",
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}

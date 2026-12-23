@@ -2,6 +2,7 @@
 
 GO ?= go
 NODE ?= node
+NPM ?= npm
 DOCKER ?= docker
 GO_PARALLEL ?= 2
 DOCKER_IMAGE ?= harbor:check
@@ -9,19 +10,32 @@ COMPOSE_PROJECT ?= harbor-dev
 COMPOSE_FILE ?= docker-compose.dev.yml
 COMPOSE = $(DOCKER) compose -f $(COMPOSE_FILE) -p $(COMPOSE_PROJECT)
 
+TSC = $(NODE) node_modules/typescript/bin/tsc
+TSC_INSTALL := node_modules/.package-lock.json
+WEB_SCRIPT := server/web/app.js
+
 ifeq ($(OS),Windows_NT)
 EXE := .exe
 endif
 
-.PHONY: help run build format format-check test test-race vet backend-check web-check docs-check scripts-test sensitive-check check ci-local ci docker-build docker-smoke docker-up docker-down docker-status docker-logs
+.PHONY: help run build web-build format format-check test test-race vet backend-check web-check docs-check scripts-test sensitive-check check ci-local ci docker-build docker-smoke docker-up docker-down docker-status docker-logs
 
 help:
 	@$(NODE) scripts/check.mjs help
 
-run:
+$(TSC_INSTALL): package.json package-lock.json .npmrc
+	$(NPM) ci
+
+# Go embeds the compiled script, so every target that compiles Go needs it first.
+$(WEB_SCRIPT): server/web/app.ts tsconfig.json $(TSC_INSTALL)
+	$(TSC)
+
+web-build: $(WEB_SCRIPT)
+
+run: $(WEB_SCRIPT)
 	$(GO) run ./server
 
-build:
+build: $(WEB_SCRIPT)
 	$(GO) build -p $(GO_PARALLEL) -trimpath -ldflags="-s -w" -o bin/harbor$(EXE) ./server
 
 format:
@@ -30,19 +44,19 @@ format:
 format-check:
 	$(NODE) scripts/check.mjs format-check
 
-test:
+test: $(WEB_SCRIPT)
 	$(GO) test -p $(GO_PARALLEL) ./...
 
-test-race:
+test-race: $(WEB_SCRIPT)
 	$(GO) test -p $(GO_PARALLEL) -race ./...
 
-vet:
+vet: $(WEB_SCRIPT)
 	$(GO) vet -p $(GO_PARALLEL) ./...
 
 backend-check: format-check vet test
 
-web-check:
-	$(NODE) --check server/web/app.js
+web-check: $(TSC_INSTALL)
+	$(TSC) --noEmit
 
 docs-check:
 	$(NODE) scripts/check.mjs docs

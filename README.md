@@ -10,10 +10,10 @@ management stays in All apps and Settings.
 
 *Illustrative preview with fictional services; the exact interface may differ.*
 
-Harbor uses **Go's standard library and plain HTML, CSS, and JavaScript**.
+Harbor uses **Go's standard library with plain HTML, CSS, and TypeScript**.
 It runs as one executable with embedded local assets. There are no third-party
-Go modules, frontend build tools, database servers, CDNs, or runtime Node.js
-dependency.
+Go modules, frontend frameworks or bundlers, database servers, CDNs, or runtime
+Node.js dependency.
 
 ## Features
 
@@ -102,18 +102,19 @@ directory. Prepare its permissions as above and rebuild after source changes.
 Run production and development from separate directories so they do not share
 saved data. See [local development](docs/development/local-dev.md).
 
-Go 1.26 or later is enough to run Harbor locally:
+To run Harbor locally, install Go 1.26 or later, Node.js 24, and GNU Make:
 
 ```sh
-go run ./server
+make run
 ```
 
-Run this command from the repository root. Application code and embedded browser
-assets live in `server/`; `go.mod` remains at the root. Assets are embedded at
-compilation; restart after editing HTML, CSS, or JavaScript. Local data defaults
-to `./data` relative to the working directory.
+This installs the pinned TypeScript compiler when needed, compiles the browser
+script, and starts the server. Run it from the repository root. Application code
+and embedded browser assets live in `server/`; `go.mod` remains at the root.
+Assets are embedded at compilation; restart after editing HTML, CSS, or
+TypeScript. Local data defaults to `./data` relative to the working directory.
 
-Repository checks use GNU Make, Git, and Node.js 24, with no npm packages:
+Repository checks also need Git. TypeScript is the only npm package:
 
 ```sh
 make                 # List commands

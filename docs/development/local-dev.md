@@ -4,12 +4,15 @@
 
 - Go 1.26 or later, matching [go.mod](../../go.mod).
 - Git and GNU Make for repository workflows.
-- Node.js 24, matching [.nvmrc](../../.nvmrc), for development checks only.
+- Node.js 24 with npm, matching [.nvmrc](../../.nvmrc), to compile the browser
+  script and run development checks.
 - Docker with Compose for container validation and deployment.
 - A compatible C compiler for `make test-race`.
 
-There are no Go module dependencies or npm packages to install. Node.js is not
-needed for `go run ./server`, the compiled application, or the production container.
+There are no Go module dependencies. The only npm package is the TypeScript
+compiler, pinned by `package-lock.json`; Make installs it with `npm ci` when it is
+missing or its version changes. Node.js is not needed by the compiled application
+or the production container.
 
 ## Run and Build
 
@@ -24,7 +27,13 @@ data defaults to `./data` relative to the working directory.
 `make build` writes `bin/harbor` (`bin/harbor.exe` on Windows). Restart after web
 asset changes because Go embeds assets at compilation.
 
-For an isolated local preview in PowerShell:
+Both targets first compile `server/web/app.ts` to `server/web/app.js` if the source
+changed. The output is ignored by Git; edit only the TypeScript file. Direct Go
+commands do not compile it: run `make web-build` before `go run ./server` or
+`go test ./...`. In a fresh checkout they fail with `pattern web/app.js: no
+matching files found`, and after an edit they would embed the previous output.
+
+For an isolated local preview, run `make web-build`, then in PowerShell:
 
 ```powershell
 $env:HARBOR_ADDR = '127.0.0.1:18481'
@@ -73,7 +82,7 @@ build; `make ci` adds race testing and an isolated Docker smoke test. See
 [testing](testing.md) for narrower targets.
 
 Recipes use direct commands without POSIX-only shell pipelines, so GNU Make can
-run them on Windows. Override `GO`, `NODE`, `DOCKER`, `GO_PARALLEL`, or
+run them on Windows. Override `GO`, `NODE`, `NPM`, `DOCKER`, `GO_PARALLEL`, or
 `DOCKER_IMAGE` as needed. Go checks/builds default to two parallel packages.
 
 `make docker-up` builds with `docker-compose.dev.yml` and Compose project

@@ -1,6 +1,7 @@
 # ADR-0001: Lightweight Single-Process Runtime
 
-Status: Accepted
+Status: Accepted. The frontend build and npm dependency parts are amended by
+[ADR-0004](ADR-0004-typescript-frontend.md).
 
 ## Context
 

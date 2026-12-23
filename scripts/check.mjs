@@ -96,9 +96,10 @@ function run(command) {
   if (command === "help") {
     console.log(`Harbor repository commands
   make run / build          Run locally / build bin/harbor
+  make web-build            Compile server/web/app.ts to app.js
   make format               Apply gofmt
   make backend-check        Check Go formatting, vet, and tests
-  make web-check            Check browser JavaScript syntax
+  make web-check            Type-check the browser TypeScript
   make docs-check           Check local Markdown link targets
   make scripts-test         Test repository check behavior
   make sensitive-check      Scan index and non-ignored working files
@@ -107,7 +108,7 @@ function run(command) {
   make docker-smoke         Build and test an isolated container
   make docker-up/down       Build/start or stop development Compose (preserves data)
   make docker-status/logs   Inspect development Compose
-Overrides: GO, NODE, DOCKER, GO_PARALLEL, DOCKER_IMAGE, COMPOSE_FILE, COMPOSE_PROJECT`);
+Overrides: GO, NODE, NPM, DOCKER, GO_PARALLEL, DOCKER_IMAGE, COMPOSE_FILE, COMPOSE_PROJECT`);
     return;
   }
   const files = repositoryFiles();

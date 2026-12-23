@@ -1,28 +1,85 @@
 "use strict";
 
-const $ = (selector) => document.querySelector(selector);
-const state = { services: [], canEdit: false, protected: false, loaded: false, editing: null, icon: "", iconManual: false, iconRequest: 0, iconController: null, lastIconURL: "", saving: false, toastTimer: null, clockTimer: null, editorReturn: null, afterLogin: null, visibilityPending: new Set(), results: [], selectedId: null, site: { title: document.title, icon: "", customIcon: false, background: document.documentElement.dataset.background || "" }, siteIcon: undefined, siteBackground: undefined, siteBackgroundPreview: "" };
+// API shapes, matching the JSON written by server/main.go and server/store.go.
+interface Service { id: string; name: string; url: string; description: string; icon: string; hidden: boolean }
+interface Session { protected: boolean; canEdit: boolean }
+interface Site { title: string; icon: string; customIcon: boolean; background: string }
 
-function storageGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
-function storageSet(key, value) { try { localStorage.setItem(key, value); } catch { /* Preferences are optional when browser storage is disabled. */ } }
+// Elements the script looks up, grouped by type. Keep them in step with index.html:
+// the compiler checks that lookups use this list, not that the markup matches it.
+type PageElements =
+  & Record<"#site-title" | "#footer-title" | "#date" | "#home-grid" | "#home-count" | "#empty-home" | "#loading" | "#load-error" | "#load-error p", HTMLElement>
+  & Record<"#service-grid" | "#service-count" | "#search-hint" | "#library-hint" | "#library-empty" | "#no-results" | "#access-button span" | "#toast" | "#toast span", HTMLElement>
+  & Record<"#dialog-title" | "#icon-preview" | "#icon-status" | "#site-icon-status" | "#background-status" | "#background-empty" | "#delete-description", HTMLElement>
+  & Record<"#service-dialog .dialog-body" | "#site-dialog .dialog-body" | ErrorSelector, HTMLElement>
+  & Record<"#settings-button" | "#open-apps" | "#manage-apps" | "#add-button" | "#customize-button" | "#custom-wallpaper" | "#access-button" | "#retry-button" | "#clear-search", HTMLButtonElement>
+  & Record<"#fetch-icon" | "#fetch-direct-icon" | "#upload-icon" | "#reset-icon" | "#save-button" | "#delete-button" | "#confirm-delete" | "#login-submit", HTMLButtonElement>
+  & Record<"#upload-site-icon" | "#reset-site-icon" | "#upload-background" | "#remove-background" | "#site-save", HTMLButtonElement>
+  & Record<"#search" | "#clock-format" | "#service-name" | "#service-url" | "#service-description" | "#service-on-home" | "#icon-url" | "#icon-file", HTMLInputElement>
+  & Record<"#site-title-input" | "#site-icon-file" | "#background-file" | "#password", HTMLInputElement>
+  & Record<"#apps-dialog" | "#settings-dialog" | "#service-dialog" | "#site-dialog" | "#delete-dialog" | "#login-dialog", HTMLDialogElement>
+  & Record<"#service-form" | "#site-form" | "#delete-form" | "#login-form", HTMLFormElement>
+  & Record<"#site-icon-preview" | "#background-preview-image", HTMLImageElement>
+  & Record<"#clock", HTMLTimeElement>
+  & Record<"#icon-link-details", HTMLDetailsElement>
+  & Record<'link[rel="icon"]', HTMLLinkElement>;
+type ErrorSelector = "#form-error" | "#site-error" | "#delete-error" | "#login-error";
+
+interface AppState {
+  services: Service[];
+  canEdit: boolean;
+  protected: boolean;
+  loaded: boolean;
+  saving: boolean;
+  visibilityPending: Set<string>;
+  results: Service[];
+  selectedId: string | null;
+  editing: Service | null;
+  editorReturn: "settings" | "apps" | null;
+  afterLogin: (() => void) | null;
+  icon: string;
+  iconManual: boolean;
+  iconRequest: number;
+  iconController: AbortController | null;
+  lastIconURL: string;
+  site: Site;
+  // Drafts are undefined when unchanged; an empty icon or null background restores the default.
+  siteIcon: string | undefined;
+  siteBackground: File | null | undefined;
+  siteBackgroundPreview: string;
+  toastTimer: number | undefined;
+  clockTimer: number | undefined;
+}
+
+const $ = <K extends keyof PageElements>(selector: K) => document.querySelector(selector) as PageElements[K];
+const state: AppState = {
+  services: [], canEdit: false, protected: false, loaded: false, saving: false, visibilityPending: new Set(), results: [], selectedId: null,
+  editing: null, editorReturn: null, afterLogin: null, icon: "", iconManual: false, iconRequest: 0, iconController: null, lastIconURL: "",
+  site: { title: document.title, icon: "", customIcon: false, background: document.documentElement.dataset.background || "" }, siteIcon: undefined, siteBackground: undefined, siteBackgroundPreview: "",
+  toastTimer: undefined, clockTimer: undefined,
+};
+
+function storageGet(key: string) { try { return localStorage.getItem(key); } catch { return null; } }
+function storageSet(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* Preferences are optional when browser storage is disabled. */ } }
+function messageOf(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 const preferences = { theme: storageGet("harbor-theme") || "system", wallpaper: storageGet("harbor-wallpaper") || "mountain", clock24: storageGet("harbor-clock-24") !== "false" };
 const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
-function applyTheme(choice = preferences.theme) {
+function applyTheme(choice: string = preferences.theme) {
   if (!["system", "light", "dark"].includes(choice)) choice = "system";
   preferences.theme = choice;
   document.documentElement.dataset.theme = choice === "system" ? (systemTheme.matches ? "dark" : "light") : choice;
-  document.querySelectorAll("[data-theme-choice]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.themeChoice === choice)));
+  document.querySelectorAll<HTMLElement>("[data-theme-choice]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.themeChoice === choice)));
 }
 // A saved custom choice shows the default wallpaper while no custom image exists.
-function applyWallpaper(choice = preferences.wallpaper) {
+function applyWallpaper(choice: string = preferences.wallpaper) {
   if (!["mountain", "dusk", "midnight", "custom"].includes(choice)) choice = "mountain";
   preferences.wallpaper = choice;
   const shown = choice === "custom" && !state.site.background ? "mountain" : choice;
   document.documentElement.dataset.wallpaper = shown;
-  document.querySelectorAll("[data-wallpaper-choice]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.wallpaperChoice === shown)));
+  document.querySelectorAll<HTMLElement>("[data-wallpaper-choice]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.wallpaperChoice === shown)));
 }
-function applyBackgroundImage(url) {
+function applyBackgroundImage(url: string) {
   const root = document.documentElement;
   root.dataset.background = url;
   // Background URLs are server-generated paths; CSSOM keeps the style policy intact.
@@ -30,8 +87,8 @@ function applyBackgroundImage(url) {
   else root.style.removeProperty("--custom-background");
   $("#custom-wallpaper").setAttribute("aria-label", url ? "Custom background" : "Add a custom background");
 }
-document.querySelectorAll("[data-theme-choice]").forEach((button) => button.addEventListener("click", () => { applyTheme(button.dataset.themeChoice); storageSet("harbor-theme", preferences.theme); }));
-document.querySelectorAll("[data-wallpaper-choice]").forEach((button) => button.addEventListener("click", () => {
+document.querySelectorAll<HTMLElement>("[data-theme-choice]").forEach((button) => button.addEventListener("click", () => { applyTheme(button.dataset.themeChoice); storageSet("harbor-theme", preferences.theme); }));
+document.querySelectorAll<HTMLElement>("[data-wallpaper-choice]").forEach((button) => button.addEventListener("click", () => {
   if (button.dataset.wallpaperChoice === "custom" && !state.site.background) { openSiteEditor(); return; }
   applyWallpaper(button.dataset.wallpaperChoice);
   storageSet("harbor-wallpaper", preferences.wallpaper);
@@ -41,12 +98,12 @@ applyTheme();
 applyBackgroundImage(state.site.background);
 applyWallpaper();
 
-function applySite(site) {
+function applySite(site: Site) {
   state.site = site;
   document.title = site.title;
   $("#site-title").textContent = site.title;
   $("#footer-title").textContent = site.title;
-  document.querySelector('link[rel="icon"]').href = site.icon;
+  $('link[rel="icon"]').href = site.icon;
   applyBackgroundImage(site.background);
   applyWallpaper();
 }
@@ -56,7 +113,7 @@ function updateClock() {
   const now = new Date();
   const use24Hours = preferences.clock24;
   const parts = new Intl.DateTimeFormat("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: use24Hours ? "h23" : "h12" }).formatToParts(now);
-  const value = (type) => parts.find((part) => part.type === type)?.value || "";
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || "";
   const clock = $("#clock");
   clock.textContent = `${value("hour")}:${value("minute")}`;
   if (!use24Hours) {
@@ -72,16 +129,18 @@ function updateClock() {
   // Update at minute boundaries and pause the timer in background tabs.
   if (!document.hidden) state.clockTimer = setTimeout(updateClock, 60000 - Date.now() % 60000 + 20);
 }
-$("#clock-format").addEventListener("change", (event) => { preferences.clock24 = event.target.checked; storageSet("harbor-clock-24", String(preferences.clock24)); updateClock(); });
+$("#clock-format").addEventListener("change", () => { preferences.clock24 = $("#clock-format").checked; storageSet("harbor-clock-24", String(preferences.clock24)); updateClock(); });
 document.addEventListener("visibilitychange", updateClock);
 updateClock();
 
-async function api(path, options = {}) {
+interface APIOptions extends RequestInit { headers?: Record<string, string> }
+// Responses without a body (204) resolve to null.
+async function api<T = null>(path: string, options: APIOptions = {}): Promise<T> {
   const response = await fetch(path, {
     ...options,
     headers: { "Content-Type": "application/json", "X-Harbor-Request": "1", ...options.headers },
   });
-  if (response.status === 204) return null;
+  if (response.status === 204) return null as T;
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401 && path !== "/api/login") {
@@ -94,7 +153,7 @@ async function api(path, options = {}) {
   return data;
 }
 
-function svg(name, className = "icon") {
+function svg(name: string, className = "icon") {
   const element = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   element.setAttribute("class", className);
   element.setAttribute("aria-hidden", "true");
@@ -104,15 +163,15 @@ function svg(name, className = "icon") {
   return element;
 }
 
-function initials(name) {
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...(words[0] || "H")][0]).toUpperCase();
+function initials(name: string) {
+  const [first = "H", second = ""] = name.trim().split(/\s+/).filter(Boolean);
+  return [first, second].map((word) => [...word][0] ?? "").join("").toUpperCase();
 }
 
-function setIcon(element, name, icon) {
+function setIcon(element: HTMLElement, name: string, icon: string) {
   element.replaceChildren();
   element.classList.toggle("has-image", Boolean(icon));
-  element.dataset.color = String([...name].reduce((sum, char) => sum + char.codePointAt(0), 0) % 5);
+  element.dataset.color = String([...name].reduce((sum, char) => sum + char.codePointAt(0)!, 0) % 5);
   if (icon) {
     const image = document.createElement("img");
     image.src = icon;
@@ -125,7 +184,7 @@ function setIcon(element, name, icon) {
   }
 }
 
-function serviceCard(item, home = false) {
+function serviceCard(item: Service, home = false) {
   const article = document.createElement("article");
   article.className = home ? "home-card" : "library-card";
   article.dataset.serviceId = item.id;
@@ -183,11 +242,12 @@ function serviceCard(item, home = false) {
   return article;
 }
 
+interface CardView { item: Service; canEdit: boolean; element: HTMLElement }
 // Keep unchanged cards (and their decoded icons/focus) across collection updates.
-const cardViews = new WeakMap();
-function renderCards(grid, items, home = false) {
-  const previous = cardViews.get(grid) || new Map();
-  const next = new Map();
+const cardViews = new WeakMap<HTMLElement, Map<string, CardView>>();
+function renderCards(grid: HTMLElement, items: Service[], home = false) {
+  const previous = cardViews.get(grid) || new Map<string, CardView>();
+  const next = new Map<string, CardView>();
   let cursor = grid.firstElementChild;
   for (const item of items) {
     const canEdit = !home && state.canEdit;
@@ -216,7 +276,7 @@ function renderLibrary() {
   state.results = filtered;
   if (!filtered.some((item) => item.id === state.selectedId)) state.selectedId = filtered[0]?.id ?? null;
   markSelected();
-  $("#service-count").textContent = state.services.length;
+  $("#service-count").textContent = String(state.services.length);
   $("#library-empty").hidden = !state.loaded || state.services.length > 0;
   $("#library-hint").textContent = state.canEdit ? "Choose which apps appear on your home screen." : "Unlock editing in Settings to organize your apps.";
   $("#no-results").hidden = !state.loaded || !state.services.length || filtered.length > 0;
@@ -246,7 +306,9 @@ function markSelected(scroll = false) {
   $("#search-hint").textContent = item ? `Press Enter to open ${item.name}.` : "";
 }
 
-function moveSelection(key) {
+type ArrowKey = "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown";
+function isArrowKey(key: string): key is ArrowKey { return ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key); }
+function moveSelection(key: ArrowKey) {
   const count = state.results.length;
   const index = state.results.findIndex((item) => item.id === state.selectedId);
   if (!count || index < 0) return;
@@ -254,8 +316,9 @@ function moveSelection(key) {
   let next = index + { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[key];
   // Moving down from a row above a partial last row lands on the last match.
   if (key === "ArrowDown" && next >= count && Math.floor(index / columns) < Math.floor((count - 1) / columns)) next = count - 1;
-  if (next < 0 || next >= count) return;
-  state.selectedId = state.results[next].id;
+  const target = state.results[next];
+  if (!target) return;
+  state.selectedId = target.id;
   markSelected(true);
 }
 
@@ -293,20 +356,20 @@ function openSettings() {
   $("#settings-button").setAttribute("aria-expanded", "true");
 }
 
-async function toggleHome(id) {
+async function toggleHome(id: string) {
   const item = state.services.find((service) => service.id === id);
   if (!item || state.visibilityPending.has(id)) return;
   state.visibilityPending.add(id);
   render();
   try {
-    const saved = await api(`/api/services/${id}/visibility`, { method: "PATCH", body: JSON.stringify({ hidden: !item.hidden }) });
+    const saved = await api<Service>(`/api/services/${id}/visibility`, { method: "PATCH", body: JSON.stringify({ hidden: !item.hidden }) });
     state.services = state.services.map((service) => service.id === id ? saved : service);
   } catch (error) {
-    toast(error.message);
+    toast(messageOf(error));
   } finally {
     state.visibilityPending.delete(id);
     render();
-    if ($("#apps-dialog").open) [...document.querySelectorAll("[data-home-id]")].find((button) => button.dataset.homeId === id)?.focus();
+    if ($("#apps-dialog").open) [...document.querySelectorAll<HTMLElement>("[data-home-id]")].find((button) => button.dataset.homeId === id)?.focus();
   }
 }
 
@@ -320,7 +383,7 @@ async function load() {
   $("#load-error").hidden = true;
   $("#loading").hidden = false;
   try {
-    const [services, session, site] = await Promise.all([api("/api/services"), api("/api/session"), api("/api/site")]);
+    const [services, session, site] = await Promise.all([api<Service[]>("/api/services"), api<Session>("/api/session"), api<Site>("/api/site")]);
     state.services = services;
     applySite(site);
     state.canEdit = session.canEdit;
@@ -336,8 +399,8 @@ async function load() {
   }
 }
 
-function showError(selector, message) { const element = $(selector); element.textContent = message; element.hidden = !message; }
-function toast(message) {
+function showError(selector: ErrorSelector, message: string) { const element = $(selector); element.textContent = message; element.hidden = !message; }
+function toast(message: string) {
   clearTimeout(state.toastTimer);
   $("#toast span").textContent = message;
   $("#toast").hidden = false;
@@ -360,7 +423,7 @@ function cancelIconRequest() {
   $("#fetch-direct-icon").disabled = false;
 }
 
-function openEditor(item = null) {
+function openEditor(item: Service | null = null) {
   if (!state.canEdit) { state.afterLogin = () => openEditor(item); openLogin(); return; }
   state.editorReturn = $("#settings-dialog").open ? "settings" : "apps";
   closeNavigationPanels();
@@ -391,12 +454,12 @@ function updatePreview() {
   $("#reset-icon").hidden = !state.icon;
 }
 
-function normalizeURL(raw) {
+function normalizeURL(raw: string) {
   raw = raw.trim();
   if (!raw) throw new Error("Enter a service address first.");
   if (!/^https?:\/\//i.test(raw)) {
     if (/^[a-z][a-z\d+.-]*:/i.test(raw) && !/^[^/:]+:\d+(?:\/|$)/.test(raw)) throw new Error("Use an http:// or https:// address.");
-    const local = /^(localhost|[\d.]+|\[[\da-f:]+\]|[^/]+\.(local|lan|home|internal))(?::\d+)?(?:\/|$)/i.test(raw) || !raw.split("/")[0].includes(".");
+    const local = /^(localhost|[\d.]+|\[[\da-f:]+\]|[^/]+\.(local|lan|home|internal))(?::\d+)?(?:\/|$)/i.test(raw) || !raw.split("/")[0]!.includes(".");
     raw = `${local ? "http" : "https"}://${raw}`;
   }
   let url;
@@ -409,7 +472,7 @@ async function fetchIcon(direct = false, automatic = false) {
   if (automatic && state.iconManual) return;
   let url;
   try { url = normalizeURL($(direct ? "#icon-url" : "#service-url").value); }
-  catch (error) { if (!automatic) $("#icon-status").textContent = error.message; return; }
+  catch (error) { if (!automatic) $("#icon-status").textContent = messageOf(error); return; }
   if (automatic && url === state.lastIconURL) return;
   cancelIconRequest();
   const request = state.iconRequest;
@@ -420,14 +483,14 @@ async function fetchIcon(direct = false, automatic = false) {
   $("#fetch-direct-icon").disabled = true;
   $("#icon-status").textContent = "Looking for an icon… You can still save this service.";
   try {
-    const data = await api("/api/icon", { method: "POST", body: JSON.stringify({ url, direct }), signal: controller.signal });
+    const data = await api<{ icon: string }>("/api/icon", { method: "POST", body: JSON.stringify({ url, direct }), signal: controller.signal });
     if (request !== state.iconRequest || !$("#service-dialog").open) return;
     state.icon = data.icon;
     state.iconManual = direct || !automatic;
     updatePreview();
     $("#icon-status").textContent = "Icon ready. It will be saved with your service.";
   } catch (error) {
-    if (error.name !== "AbortError" && request === state.iconRequest) $("#icon-status").textContent = error.message;
+    if (!(error instanceof Error && error.name === "AbortError") && request === state.iconRequest) $("#icon-status").textContent = messageOf(error);
   } finally {
     if (request === state.iconRequest) {
       $("#fetch-icon").disabled = false;
@@ -446,7 +509,7 @@ $("#retry-button").addEventListener("click", load);
 $("#search").addEventListener("input", () => { state.selectedId = null; renderLibrary(); });
 $("#search").addEventListener("keydown", (event) => {
   if (event.isComposing || event.keyCode === 229) return;
-  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key) && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+  if (isArrowKey(event.key) && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
     if (!state.results.length) return;
     event.preventDefault();
     moveSelection(event.key);
@@ -454,7 +517,7 @@ $("#search").addEventListener("keydown", (event) => {
   }
   if (event.key !== "Enter") return;
   event.preventDefault();
-  const link = $("#service-grid .library-card.is-selected .card-link");
+  const link = document.querySelector<HTMLElement>("#service-grid .library-card.is-selected .card-link");
   if (!link) return;
   link.click();
   $("#apps-dialog").close();
@@ -473,17 +536,17 @@ $("#reset-icon").addEventListener("click", () => {
   updatePreview();
   $("#icon-status").textContent = "Using initials. You can fetch or upload an icon anytime.";
 });
-function readDataURL(file) {
-  return new Promise((resolve, reject) => {
+function readDataURL(file: File) {
+  return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
+    reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => reject(new Error("Could not read that file."));
     reader.readAsDataURL(file);
   });
 }
 
 // The server validates icon contents; this normalizes ICO types and gives quick feedback.
-async function readIconFile(file) {
+async function readIconFile(file: File) {
   if (file.size > 512 * 1024) throw new Error("Choose an image smaller than 512 KB.");
   let icon = (await readDataURL(file)).replace(/^data:image\/vnd.microsoft.icon;/, "data:image/x-icon;");
   if (/\.ico$/i.test(file.name)) icon = icon.replace(/^data:[^;]*;/, "data:image/x-icon;");
@@ -491,9 +554,9 @@ async function readIconFile(file) {
   return icon;
 }
 
-$("#icon-file").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
+$("#icon-file").addEventListener("change", async () => {
+  const file = $("#icon-file").files?.[0];
+  $("#icon-file").value = "";
   if (!file) return;
   cancelIconRequest();
   const request = state.iconRequest;
@@ -504,12 +567,12 @@ $("#icon-file").addEventListener("change", async (event) => {
     state.iconManual = true;
     updatePreview();
     $("#icon-status").textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KB`;
-  } catch (error) { $("#icon-status").textContent = error.message; }
+  } catch (error) { $("#icon-status").textContent = messageOf(error); }
 });
 
-function setSaving(saving, form = $("#service-form")) {
+function setSaving(saving: boolean, form = $("#service-form")) {
   state.saving = saving;
-  for (const control of form.querySelectorAll("input, button")) control.disabled = saving;
+  for (const control of form.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")) control.disabled = saving;
 }
 
 $("#service-form").addEventListener("submit", async (event) => {
@@ -518,7 +581,7 @@ $("#service-form").addEventListener("submit", async (event) => {
   showError("#form-error", "");
   let url;
   try { url = normalizeURL($("#service-url").value); }
-  catch (error) { showError("#form-error", error.message); $("#service-url").focus(); return; }
+  catch (error) { showError("#form-error", messageOf(error)); $("#service-url").focus(); return; }
   const name = $("#service-name").value.trim();
   if (!name) { showError("#form-error", "Enter a service name."); $("#service-name").focus(); return; }
   const item = { name, url, description: $("#service-description").value.trim(), icon: state.icon, hidden: !$("#service-on-home").checked };
@@ -527,18 +590,17 @@ $("#service-form").addEventListener("submit", async (event) => {
   setSaving(true);
   $("#save-button").textContent = "Saving…";
   try {
-    const saved = await api(editing ? `/api/services/${editing.id}` : "/api/services", { method: editing ? "PUT" : "POST", body: JSON.stringify(item) });
+    const saved = await api<Service>(editing ? `/api/services/${editing.id}` : "/api/services", { method: editing ? "PUT" : "POST", body: JSON.stringify(item) });
     if (editing) state.services = state.services.map((service) => service.id === editing.id ? saved : service);
     else { state.services.push(saved); $("#search").value = ""; }
     $("#service-dialog").close();
     render();
     toast(editing ? "Changes saved." : `${saved.name} added to your services.`);
-  } catch (error) { showError("#form-error", error.message); }
+  } catch (error) { showError("#form-error", messageOf(error)); }
   finally { setSaving(false); $("#save-button").textContent = editing ? "Save changes" : "Add service"; }
 });
 
 // Title and icon save together, then a changed background is uploaded or removed.
-// Drafts are undefined when unchanged; an empty icon or null background restores the default.
 function openSiteEditor() {
   if (!state.canEdit) { state.afterLogin = openSiteEditor; openLogin(); return; }
   closeNavigationPanels();
@@ -582,9 +644,9 @@ $("#remove-background").addEventListener("click", () => {
   updateSitePreview();
   $("#background-status").textContent = "The custom background will be removed when you save.";
 });
-$("#site-icon-file").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
+$("#site-icon-file").addEventListener("change", async () => {
+  const file = $("#site-icon-file").files?.[0];
+  $("#site-icon-file").value = "";
   if (!file) return;
   try {
     const icon = await readIconFile(file);
@@ -592,11 +654,11 @@ $("#site-icon-file").addEventListener("change", async (event) => {
     state.siteIcon = icon;
     updateSitePreview();
     $("#site-icon-status").textContent = `${file.name} · ${(file.size / 1024).toFixed(0)} KB`;
-  } catch (error) { $("#site-icon-status").textContent = error.message; }
+  } catch (error) { $("#site-icon-status").textContent = messageOf(error); }
 });
-$("#background-file").addEventListener("change", async (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
+$("#background-file").addEventListener("change", async () => {
+  const file = $("#background-file").files?.[0];
+  $("#background-file").value = "";
   if (!file) return;
   if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.type)) { $("#background-status").textContent = "Choose a JPEG, PNG, GIF, or WebP image."; return; }
   if (file.size > 10 * 1024 * 1024) { $("#background-status").textContent = "Choose an image smaller than 10 MB."; return; }
@@ -607,25 +669,25 @@ $("#background-file").addEventListener("change", async (event) => {
     state.siteBackgroundPreview = preview;
     updateSitePreview();
     $("#background-status").textContent = `${file.name} · ${(file.size / 1048576).toFixed(1)} MB. It will be uploaded when you save.`;
-  } catch (error) { $("#background-status").textContent = error.message; }
+  } catch (error) { $("#background-status").textContent = messageOf(error); }
 });
 
 $("#site-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (state.saving) return;
   showError("#site-error", "");
-  const body = { title: $("#site-title-input").value.trim() };
+  const body: { title: string; icon?: string } = { title: $("#site-title-input").value.trim() };
   if (state.siteIcon !== undefined) body.icon = state.siteIcon;
   const background = state.siteBackground;
   setSaving(true, $("#site-form"));
   $("#site-save").textContent = "Saving…";
   try {
-    applySite(await api("/api/site", { method: "PUT", body: JSON.stringify(body) }));
+    applySite(await api<Site>("/api/site", { method: "PUT", body: JSON.stringify(body) }));
     state.siteIcon = undefined;
-    if (background === null) applySite(await api("/api/site/background", { method: "DELETE" }));
+    if (background === null) applySite(await api<Site>("/api/site/background", { method: "DELETE" }));
     else if (background) {
       $("#site-save").textContent = "Uploading…";
-      applySite(await api("/api/site/background", { method: "PUT", body: background, headers: { "Content-Type": background.type } }));
+      applySite(await api<Site>("/api/site/background", { method: "PUT", body: background, headers: { "Content-Type": background.type } }));
       // Uploading a background is a clear request to see it on this device.
       applyWallpaper("custom");
       storageSet("harbor-wallpaper", preferences.wallpaper);
@@ -635,29 +697,31 @@ $("#site-form").addEventListener("submit", async (event) => {
     toast("Harbor customized.");
   } catch (error) {
     updateSitePreview();
-    showError("#site-error", error.message);
+    showError("#site-error", messageOf(error));
   } finally { setSaving(false, $("#site-form")); $("#site-save").textContent = "Save"; }
 });
 $("#site-dialog").addEventListener("close", openSettings);
 
 $("#delete-button").addEventListener("click", () => {
+  if (!state.editing) return;
   $("#delete-description").textContent = `“${state.editing.name}” will be removed from Harbor. The service itself will not be affected.`;
   showError("#delete-error", "");
   $("#delete-dialog").showModal();
 });
 $("#delete-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (state.saving) return;
+  const editing = state.editing;
+  if (state.saving || !editing) return;
   state.saving = true;
   $("#confirm-delete").disabled = true;
   try {
-    await api(`/api/services/${state.editing.id}`, { method: "DELETE" });
-    state.services = state.services.filter((item) => item.id !== state.editing.id);
+    await api(`/api/services/${editing.id}`, { method: "DELETE" });
+    state.services = state.services.filter((item) => item.id !== editing.id);
     $("#delete-dialog").close();
     $("#service-dialog").close();
     render();
     toast("Service removed.");
-  } catch (error) { showError("#delete-error", error.message); }
+  } catch (error) { showError("#delete-error", messageOf(error)); }
   finally { state.saving = false; $("#confirm-delete").disabled = false; }
 });
 
@@ -669,14 +733,14 @@ $("#access-button").addEventListener("click", async () => {
     updateAccess();
     render();
     toast("Editing is locked.");
-  } catch (error) { toast(error.message); }
+  } catch (error) { toast(messageOf(error)); }
 });
 $("#login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   showError("#login-error", "");
   $("#login-submit").disabled = true;
   try {
-    await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("#password").value }) });
+    await api<Pick<Session, "canEdit">>("/api/login", { method: "POST", body: JSON.stringify({ password: $("#password").value }) });
     state.canEdit = true;
     $("#login-dialog").close();
     $("#password").value = "";
@@ -686,11 +750,11 @@ $("#login-form").addEventListener("submit", async (event) => {
     const next = state.afterLogin;
     state.afterLogin = null;
     if (next) next();
-  } catch (error) { showError("#login-error", error.message); }
+  } catch (error) { showError("#login-error", messageOf(error)); }
   finally { $("#login-submit").disabled = false; }
 });
 
-document.querySelectorAll("[data-close]").forEach((button) => button.addEventListener("click", () => { if (!state.saving) document.getElementById(button.dataset.close).close(); }));
+document.querySelectorAll<HTMLElement>("[data-close]").forEach((button) => button.addEventListener("click", () => { if (!state.saving) document.querySelector<HTMLDialogElement>(`#${button.dataset.close}`)?.close(); }));
 document.querySelectorAll("dialog").forEach((dialog) => {
   dialog.addEventListener("cancel", (event) => { if (state.saving) event.preventDefault(); });
   dialog.addEventListener("click", (event) => {
@@ -708,16 +772,16 @@ $("#service-dialog").addEventListener("close", () => {
 });
 $("#login-dialog").addEventListener("close", () => { $("#password").value = ""; });
 document.addEventListener("contextmenu", (event) => {
-  if (event.shiftKey || event.target.closest("input, textarea, select, [contenteditable], dialog")) return;
+  if (event.shiftKey || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], dialog"))) return;
   event.preventDefault();
   openLibrary();
 });
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || document.querySelector("dialog[open]")) return;
   const active = document.activeElement;
-  if (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable) return;
+  if (active instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
   // Space keeps its native action on focused controls; "/" works from anywhere.
-  const space = event.key === " " && !event.shiftKey && !active.closest("a, button, summary");
+  const space = event.key === " " && !event.shiftKey && !active?.closest("a, button, summary");
   if (event.key === "/" || space) {
     event.preventDefault();
     openLibrary(true);

@@ -27,7 +27,10 @@ import (
 	"unicode"
 )
 
-//go:embed web/*
+// Assets are listed so a missing compiled script fails the build. `make web-build`
+// writes app.js from app.ts.
+//
+//go:embed web/index.html web/app.js web/style.css web/favicon.svg web/wallpaper.jpg
 var assets embed.FS
 
 // The start page is rendered on the server so the tab title, favicon, and

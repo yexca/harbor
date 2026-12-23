@@ -4,6 +4,8 @@
 /dist/
 /coverage/
 /backups/
+/node_modules/
+/server/web/app.js
 /harbor
 /harbor.exe
 .env

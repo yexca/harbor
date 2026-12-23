@@ -11,7 +11,8 @@ the smallest target that covers the change.
 | `make test-race` | Go tests with the race detector; needs a compatible C compiler |
 | `make vet` | Go static checks |
 | `make backend-check` | Formatting, vet, and Go tests |
-| `make web-check` | Browser JavaScript syntax; not a browser integration test |
+| `make web-check` | Strict type check of the browser TypeScript; not a browser integration test |
+| `make web-build` | Compile `server/web/app.ts` to the `app.js` that Go embeds |
 | `make docs-check` | Existence and containment of local Markdown link targets |
 | `make scripts-test` | Repository privacy/link checks and release tag, registry, and output validation |
 | `make sensitive-check` | Index and non-ignored working files, including prospective untracked files |
@@ -23,7 +24,8 @@ the smallest target that covers the change.
 GitHub Actions invokes `make ci` and `make sensitive-check` on `main` pushes,
 pull requests, manual CI runs, and version tags through the reusable release
 validation job. Local validation does not imply that a remote CI run has occurred.
-There is no frontend package installation or production bundling step.
+Targets that compile Go or check the browser script install the pinned TypeScript
+compiler first when needed. There is no bundling step.
 
 ## Coverage and Browser Checks
 
@@ -37,7 +39,9 @@ contracts or regressions, not line-by-line implementation details.
 For UI changes, run `make web-check`, start an isolated preview, and exercise the
 affected flow in a browser. Verify home/All apps visibility, add/edit/delete,
 failed icon fetches, Settings preferences, keyboard dismissal, focus, and narrow
-viewport scrolling as relevant. Syntax checking alone does not verify these flows.
+viewport scrolling as relevant. Type checking alone does not verify these flows:
+element IDs and API shapes are declared in `app.ts`, not derived from the markup
+or the Go types.
 For motion changes, also check rapid open/close, switching between Settings,
 All apps and the editor, nested delete cancellation, and reduced motion. Search
 must keep the home cards intact and retain the final add tile. Check both themes

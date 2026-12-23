@@ -4,6 +4,8 @@ data
 .env
 harbor
 harbor.exe
+node_modules
+server/web/app.js
 *.test
 coverage.out
 bin

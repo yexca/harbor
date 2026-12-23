@@ -4,8 +4,9 @@ Read [AGENTS.md](AGENTS.md), [DESIGN.md](DESIGN.md), and the relevant section of
 the [documentation](docs/README.md) before changing Harbor.
 
 Keep changes focused and maintain English across the application and docs.
-Harbor deliberately uses Go's standard library and plain browser assets. Tooling
-must not add a production runtime or frontend build requirement without a clear need.
+Harbor deliberately uses Go's standard library and one TypeScript browser script
+compiled without a bundler. Tooling must not add a production runtime or further
+frontend build requirements without a clear need.
 
 ## Workflow
 

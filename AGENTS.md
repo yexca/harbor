@@ -23,15 +23,17 @@ Harbor is a lightweight NAS start page. Preserve these constraints:
 - No automatic LAN/WAN switching, health polling, service discovery, media
   proxying, multi-user accounts, or synchronization service in the current scope.
 - Keep the runtime to one Go process with embedded HTML/CSS/JavaScript and local
-  assets. Prefer the standard library. Introduce a dependency or build system
+  assets. Browser code is TypeScript compiled by `tsc`, the only npm dependency.
+  Prefer the standard library. Introduce a dependency or build system
   only to solve an explicit requirement that the existing stack cannot reasonably handle.
 
 ## Implementation Rules
 
 - `server/main.go` composes HTTP, validation, and sessions; `server/store.go` owns
   persistence; `server/icons.go` owns outbound requests and image validation;
-  `server/web/` owns browser UI. Keep `go.mod` at the repository root and run
-  the application from there with `make run` or `go run ./server`.
+  `server/web/` owns browser UI. Edit `server/web/app.ts`, never the generated,
+  uncommitted `app.js`. Keep `go.mod` at the repository root and run the
+  application from there with `make run`, or `make web-build` then `go run ./server`.
   Extract modules when an actual workflow warrants it, not for speculative layering.
 - One process owns one data directory. Keep atomic writes in the same directory,
   persist before updating memory, and preserve the previous state on failure.

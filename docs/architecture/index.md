@@ -14,15 +14,17 @@ Browser -> same-origin HTTP API -> JSON store
 | `server/icons.go` | URL/address policy, bounded icon discovery, icon and background image validation |
 | `server/web/index.html` | Page template: home screen, All apps, Settings, editors, login, and confirmation dialogs |
 | `server/web/style.css` | Wallpaper, glass surfaces, themes, responsive grid, focus and motion behavior |
-| `server/web/app.js` | Fetch API client, rendering, form state, dialogs, clock, browser preferences |
+| `server/web/app.ts` | Browser script, compiled to `app.js`: API types and client, rendering, form state, dialogs, clock, browser preferences |
 | `server/main_test.go` | HTTP, store, authentication, icon, and compatibility regression tests |
 | `scripts/` | Development-only repository checks and isolated container smoke testing |
 
 Application source and assets live in `server/`, with the single Go module
 declared by the root `go.mod`. The Go files remain one `package main`.
 
-The frontend has no build step. The `web/*` embed pattern in `server/main.go`
-includes `server/web/` at compile time. Public asset URLs remain `/app.js`,
+`tsc` compiles `server/web/app.ts` to an uncommitted `server/web/app.js` beside
+it; there is no bundler. The embed directive in `server/main.go` lists each asset
+by name at compile time, so a missing compiled script fails the Go build and
+`app.ts` stays out of the executable. Public asset URLs remain `/app.js`,
 `/style.css`, `/favicon.svg`, and `/wallpaper.jpg`. `/` is rendered from the
 `index.html` template with the saved title, icon URL, and background URL, so the
 tab shows them before scripts run. A running process does not pick up edited

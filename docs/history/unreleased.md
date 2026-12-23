@@ -12,3 +12,8 @@
 - Customize the page title, page icon, and a custom background image from
   **Settings → Customize Harbor**. They are stored on the NAS in `site.json`;
   each device picks the new **Custom** background choice.
+
+## Development
+
+- Write the browser script in strict TypeScript. Building from source now needs
+  Node.js 24 and npm; the container image and runtime are unchanged.
