@@ -1,86 +1,81 @@
 # Agent Guide
 
-## Read First
+Harbor is a lightweight, self-hosted start page for a NAS: one Go process that
+serves an embedded HTML, CSS, and TypeScript interface over a JSON file store.
 
-- [README](README.md) and [documentation map](docs/README.md).
-- [Overview](docs/overview.md) and [architecture](docs/architecture/index.md).
-- [Data model](docs/architecture/data-model.md).
-- [Design contract](DESIGN.md) before changing the interface.
-- [Secure development](docs/development/security.md) before changing requests,
-  authentication, icons, or persistence.
+## Where To Read Next
 
-## Product Boundaries
+Before changing files under a path, read its guide, then open only the doc
+sections it names.
 
-Harbor is a lightweight NAS start page. Preserve these constraints:
+| Path | Guide |
+| --- | --- |
+| Go files in `server/` | [`server/AGENTS.md`](server/AGENTS.md) |
+| `server/web/` | [`server/web/AGENTS.md`](server/web/AGENTS.md) |
+| `docs/`, any tracked Markdown | [`docs/AGENTS.md`](docs/AGENTS.md) |
+| `scripts/`, `Makefile`, Docker files, `.github/` | The matching section of [Testing](docs/development/testing.md) |
+| A commit, merge, version, or release | [Commit and Release](docs/development/commit-and-release.md) |
 
-- English UI, errors, code comments, and documentation. No i18n layer yet.
-- A wallpaper, clock/date, and home service cards are the primary screen.
-- Settings stays in the top-right corner. Management belongs in panels.
-- All apps opens through right-click, the bottom launcher, Settings, Space, or `/`.
-  Keep the final add tile and an accessible touch/keyboard alternative.
-- Each service has one HTTP(S) address. Home visibility is presentation only;
-  hidden services remain in All apps and the public API.
-- No automatic LAN/WAN switching, health polling, service discovery, media
-  proxying, multi-user accounts, or synchronization service in the current scope.
-- Keep the runtime to one Go process with embedded HTML/CSS/JavaScript and local
-  assets. Browser code is TypeScript compiled by `tsc`, the only npm dependency.
-  Prefer the standard library. Introduce a dependency or build system
-  only to solve an explicit requirement that the existing stack cannot reasonably handle.
+## Product Invariants
 
-## Implementation Rules
-
-- `server/main.go` composes HTTP, validation, and sessions; `server/store.go` owns
-  persistence; `server/icons.go` owns outbound requests and image validation;
-  `server/web/` owns browser UI. Edit `server/web/app.ts`, never the generated,
-  uncommitted `app.js`. Keep `go.mod` at the repository root and run the
-  application from there with `make run`, or `make web-build` then `go run ./server`.
-  Extract modules when an actual workflow warrants it, not for speculative layering.
-- One process owns one data directory. Keep atomic writes in the same directory,
-  persist before updating memory, and preserve the previous state on failure.
-- Preserve existing configurations, including omitted `hidden` fields. A data
-  format change needs an explicit compatibility path and regression coverage.
-- Reuse the bounded icon transport. Private LAN targets are intentional; reject
-  credentials and forbidden addresses, validate redirects, and dial validated IPs.
-- Never render service text as HTML or load service icons from remote URLs in
-  the browser. Keep icons validated and stored locally.
-- Keep appearance preferences in browser storage and service/home selections
-  and site identity (title, icon, custom background image) in the NAS store.
-  Never imply that hiding a card restricts access.
-- Maintain keyboard focus, accessible labels, touch access, responsive layouts,
-  and reduced-motion support. See [DESIGN.md](DESIGN.md).
+- The interface, errors, code comments, and documentation are English. There is
+  no i18n layer.
+- The runtime is one Go process with embedded local assets. Prefer the standard
+  library. A dependency or build system needs an explicit requirement that the
+  existing stack cannot reasonably handle, and an [ADR](docs/decisions/index.md).
+- Automatic LAN/WAN switching, health polling, service discovery, media
+  proxying, multi-user accounts, and synchronization are out of scope. Stop and
+  discuss before adding any of them.
+- Each service has one HTTP(S) address. `hidden` only affects the home screen:
+  hidden services stay in All apps and the public API. Never imply that hiding
+  a card restricts access.
+- Saved data survives every change. Existing files keep loading, including
+  services without `hidden`; a failed write keeps the previous file and memory
+  state; an invalid file stops startup and is never replaced. A format change
+  needs an explicit compatibility path and regression coverage.
+- One process owns one data directory.
+- Icon fetching is the only outbound traffic, always through the
+  [bounded icon transport](server/AGENTS.md#outbound-requests).
 
 ## Validation
 
-The [Makefile](Makefile) is the canonical entry point. Use the smallest sufficient target:
+The [Makefile](Makefile) is canonical. Run the smallest sufficient target.
 
-- Documentation: `make docs-check`.
-- Go behavior: `make backend-check`; concurrency: `make test-race`.
-- Browser source: `make web-check`, then manually exercise the affected flow.
-- Repository scripts: `make scripts-test`.
-- Docker/runtime: `make docker-smoke`, which builds and tests an isolated container.
-- Portable aggregate: `make ci-local`. Full Linux CI equivalent: `make ci`.
+| Change | Target |
+| --- | --- |
+| Markdown | `make docs-check` |
+| Go behavior / concurrency | `make backend-check` / `make test-race` |
+| Browser source | `make web-check`, then exercise the affected flow in a browser |
+| Any source or dependency | `make source-check` |
+| `scripts/` | `make scripts-test` |
+| Docker or runtime | `make docker-smoke` |
+| Everything portable / the full Linux CI | `make ci-local` / `make ci` |
 
-Before every commit, run `make sensitive-check` and inspect the staged diff.
-The scan checks the index as well as non-ignored working files; it is a heuristic,
-not proof that a change contains no private information. See
-[testing](docs/development/testing.md) for limits and commands.
+- When a check fails, fix the code. Do not loosen a rule, raise an `allowed`
+  count, extend the privacy allowlist, or weaken a test to pass without the
+  user's agreement.
+- Turn a correction that source text can prove into a
+  [source rule](docs/development/testing.md#source-rules), not another line here.
+- Tests protect behavior, state transitions, or a regression. Do not add
+  snapshot or implementation-mirroring tests for prose or visual changes. Use
+  temporary directories, isolated containers, and reserved example domains and
+  IP ranges; never test against saved NAS data.
+- Before every commit, run `make sensitive-check` and read the staged diff. The
+  scan is a heuristic, not proof that a change contains no private information.
 
-Tests should protect behavior, state transitions, or a regression. Do not add
-snapshot or implementation-mirroring tests for routine prose or visual changes.
-Use reserved example domains and documentation IP ranges for incidental fixtures.
-Use temporary directories and isolated containers; never test against saved NAS data.
+## Release and Handoff
 
-## Documentation and Handoff
-
-- Update the user, architecture, operations, or development page that owns a change.
-- Record durable decisions in `docs/decisions/`; release summaries in `docs/history/`.
-- [VERSION](VERSION) is release metadata; JSON schema version is independent.
-  Version tags trigger validated Docker publishing; see the release guide for
-  fixed registry destinations and required secret. Do not push tags without release authorization.
-- Use English Conventional Commit messages, for example
-  `fix(icons): preserve the previous icon after a failed fetch`.
-- Respect configured commit signing. Do not disable signing, replace a signer,
-  or use a no-sign flag to bypass an unavailable signing agent.
-- Keep runtime data, backups, credentials, personal endpoints/paths, screenshots
-  of real collections, and local test artifacts out of Git.
+- Commit through the configured signing. If the signing agent is unavailable,
+  stop and ask; never disable signing or replace the signer.
+- A commit subject is `<type>(<scope>): <description>`, such as
+  `fix(icons): preserve the previous icon after a failed fetch`
+  ([Commit Format](docs/development/commit-and-release.md#commit-format)).
+- Merge into `main` only when the user asks, and say whether you squash and why
+  first ([Merging Into Main](docs/development/commit-and-release.md#merging-into-main)).
+- Do not push, open or update a pull request, or post publicly without the
+  user's explicit approval. Pushing a version tag publishes images.
+- Never invent identifiers: versions come from [VERSION](VERSION), and issue and
+  pull request numbers from the repository or the user.
+- Keep runtime data, backups, credentials, personal endpoints and paths,
+  screenshots of real collections, and local test artifacts out of Git.
 - Report what changed, which checks ran, and any checks that could not run.

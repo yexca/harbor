@@ -20,7 +20,9 @@ there are no locale directories or translation workflows.
 | Review lasting decisions | [ADRs](decisions/index.md) |
 | Review release-oriented changes | [History](history/index.md) |
 
-Repository contracts: [Agent guide](../AGENTS.md), [design](../DESIGN.md),
+Repository contracts: [Agent guide](../AGENTS.md) with area guides for the
+[server](../server/AGENTS.md), [browser](../server/web/AGENTS.md), and
+[documentation](AGENTS.md), [design](../DESIGN.md),
 [contributing](../CONTRIBUTING.md), [security reporting](../SECURITY.md),
 [privacy](../PRIVACY.md), and [asset provenance](../ASSETS.md).
 

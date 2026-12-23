@@ -16,7 +16,7 @@ scripts
 docs
 .github
 .env.*
-*.md
+**/*.md
 *.log
 *.db
 *.db-*

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { markdownErrors, scanRepository, sensitiveFindings } from "./check.mjs";
+import { dependencyErrors, markdownErrors, scanRepository, sensitiveFindings, sourceErrors } from "./check.mjs";
 
 function workspace(t) {
   const dir = mkdtempSync(join(tmpdir(), "harbor-repo-test-"));
@@ -20,6 +20,38 @@ test("Markdown checks resolve nested and encoded links without treating code exa
   assert.deepEqual(markdownErrors("docs/index.md", "[root](../README.md#readme) [space](with%20spaces.md)\n```md\n[example](missing.md)\n```", dir), []);
   assert.equal(markdownErrors("docs/index.md", "[missing](absent.md)", dir).length, 1);
   assert.equal(markdownErrors("docs/index.md", "[escape](../../outside.md)", dir).length, 1);
+});
+
+test("Markdown checks resolve heading anchors in the same page and in other pages", (t) => {
+  const dir = workspace(t);
+  const page = "# Icons & Images\n\n## `site.json` [Fields](other.md)\n\n## Limits\n\n## Limits\n\n```sh\n# not a heading\n```\n";
+  writeFileSync(join(dir, "page.md"), page);
+  assert.deepEqual(markdownErrors("index.md", "[a](page.md#icons--images) [b](page.md#sitejson-fields) [c](page.md#limits-1)", dir), []);
+  assert.deepEqual(markdownErrors("page.md", "# Top\n[here](#top)", dir), []);
+  assert.equal(markdownErrors("index.md", "[gone](page.md#removed) [code](page.md#not-a-heading)", dir).length, 2);
+});
+
+test("Source rules reject a second way of doing what one reviewed helper owns", () => {
+  assert.equal(sourceErrors("server/feeds.go", "resp, err := http.Get(address)").length, 1);
+  assert.equal(sourceErrors("server/feeds.go", "client := new(http.Client)").length, 1);
+  assert.equal(sourceErrors("server/feeds.go", "func load(client *http.Client) error {").length, 0);
+  assert.equal(sourceErrors("server/feeds_test.go", "resp, err := http.Get(address)").length, 0);
+  assert.equal(sourceErrors("server/feeds.go", "err := os.WriteFile(path, raw, 0600)").length, 1);
+  assert.equal(sourceErrors("server/web/app.ts", "card.innerHTML = item.name;").length, 1);
+  assert.equal(sourceErrors("server/web/app.ts", "// @ts-ignore\nconst value = data as any;").length, 1);
+  assert.equal(sourceErrors("docs/overview.md", "Harbor \u8d77\u59cb\u9875").length, 1);
+});
+
+test("Source rules count canonical uses and report where the extra one may be", () => {
+  const canonical = "const response = await fetch(path);\n";
+  assert.deepEqual(sourceErrors("server/web/app.ts", canonical), []);
+  const [error] = sourceErrors("server/web/app.ts", `${canonical}await fetch("/api/services");\n`);
+  assert.match(error, /^server\/web\/app\.ts:1, 2: Call api\(\).*2 uses, 1 allowed/);
+});
+
+test("Dependency checks allow only the TypeScript compiler", () => {
+  assert.deepEqual(dependencyErrors('{"devDependencies":{"typescript":"1.0.0"}}', "module harbor\n\ngo 1.26.0\n"), []);
+  assert.equal(dependencyErrors('{"dependencies":{"example-ui":"1.0.0"}}', "module harbor\n\nrequire module.example/router v1.0.0\n").length, 2);
 });
 
 test("Privacy checks report risky files without printing their contents", () => {

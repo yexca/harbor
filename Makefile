@@ -18,7 +18,7 @@ ifeq ($(OS),Windows_NT)
 EXE := .exe
 endif
 
-.PHONY: help run build web-build format format-check test test-race vet backend-check web-check docs-check scripts-test sensitive-check check ci-local ci docker-build docker-smoke docker-up docker-down docker-status docker-logs
+.PHONY: help run build web-build format format-check test test-race vet backend-check web-check docs-check source-check scripts-test sensitive-check check ci-local ci docker-build docker-smoke docker-up docker-down docker-status docker-logs
 
 help:
 	@$(NODE) scripts/check.mjs help
@@ -61,13 +61,16 @@ web-check: $(TSC_INSTALL)
 docs-check:
 	$(NODE) scripts/check.mjs docs
 
+source-check:
+	$(NODE) scripts/check.mjs source
+
 scripts-test:
 	$(NODE) --test scripts/check.test.mjs scripts/release.test.mjs
 
 sensitive-check:
 	$(NODE) scripts/check.mjs sensitive
 
-check: backend-check web-check docs-check scripts-test
+check: backend-check web-check docs-check source-check scripts-test
 
 ci-local: check build
 

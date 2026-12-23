@@ -13,10 +13,11 @@ the smallest target that covers the change.
 | `make backend-check` | Formatting, vet, and Go tests |
 | `make web-check` | Strict type check of the browser TypeScript; not a browser integration test |
 | `make web-build` | Compile `server/web/app.ts` to the `app.js` that Go embeds |
-| `make docs-check` | Existence and containment of local Markdown link targets |
-| `make scripts-test` | Repository privacy/link checks and release tag, registry, and output validation |
+| `make docs-check` | Existence and containment of local Markdown link targets, and their heading anchors |
+| `make source-check` | [Source rules](#source-rules) and the dependency list |
+| `make scripts-test` | Repository privacy, link, and source checks and release tag, registry, and output validation |
 | `make sensitive-check` | Index and non-ignored working files, including prospective untracked files |
-| `make ci-local` | Backend, web, docs, checker tests, and a compiled local build |
+| `make ci-local` | Backend, web, docs, source rules, checker tests, and a compiled local build |
 | `make docker-build` | Build the production image as `harbor:check` by default |
 | `make docker-smoke` | Build and exercise an isolated production container |
 | `make ci` | `ci-local`, race testing, and Docker smoke; the Linux Actions sequence |
@@ -52,6 +53,34 @@ vertically; the header and actions remain visible, with no horizontal scrollbar.
 Close the editor after scrolling down and reopen it: Name should be visible at
 the top without shifting the page sideways.
 
+## Source Rules
+
+`make source-check` enforces the project rules that source text can prove. The
+rules are the `sourceRules` table in [check.mjs](../../scripts/check.mjs):
+
+| Rule | Use instead |
+| --- | --- |
+| Go code creates an HTTP client, request, or dialer | `newIconClient` and `fetchBytes` |
+| Go code writes or renames a file | `writeAtomic` |
+| Go code marks template content as trusted | `html/template` escaping |
+| Browser code parses HTML | Created elements and `textContent` |
+| Browser code calls `fetch` | `api` |
+| Browser code reads or writes browser storage | `storageGet` and `storageSet` |
+| Browser code uses `any` or a TypeScript suppression | A declared or narrowed type |
+| Text outside tests uses a non-English script | English |
+
+It also fails on any Go module and on any npm package other than `typescript`.
+Go test files are exempt.
+
+`allowed` counts the canonical uses in the file that owns each helper, so a second
+use fails even there. Raise a count only when the canonical helper itself needs
+another call. There is no inline suppression. Change a rule or the dependency
+list together with the decision that justifies it, and cover a new rule in
+`scripts/check.test.mjs`.
+
+The rules match text, not program behavior: an aliased import or an indirect call
+can pass. Reviewing the diff remains necessary.
+
 ## Docker Smoke Isolation
 
 The smoke script creates a unique container with a dynamically assigned
@@ -67,8 +96,9 @@ reported `harbor-smoke-*` resource before manually removing it.
 ## Documentation and Privacy Check Limits
 
 The Markdown checker recognizes ordinary inline links/images and reference
-definitions, skips fenced code, and checks local destinations. It does not fetch
-external URLs, validate heading fragments, or implement a full Markdown parser.
+definitions, skips fenced code, and checks local destinations and the headings
+that their fragments name. It does not fetch external URLs or implement a full
+Markdown parser.
 
 The privacy scanner checks both staged content and existing non-ignored working
 files. It flags common credential patterns, personal absolute paths, runtime

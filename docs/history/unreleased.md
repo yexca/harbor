@@ -17,3 +17,7 @@
 
 - Write the browser script in strict TypeScript. Building from source now needs
   Node.js 24 and npm; the container image and runtime are unchanged.
+- Split the agent guide into a short root guide and area guides for the server,
+  browser, and documentation.
+- Enforce source and dependency rules with `make source-check`, and check heading
+  anchors in `make docs-check`.

@@ -1,9 +1,35 @@
 # Commit and Release
 
-## Commits
+## Commit Format
 
 The primary branch is `main`. Use focused branches and English Conventional
-Commits in the form `<type>(scope): <description>`.
+Commits:
+
+```text
+<type>(<scope>): <description>
+```
+
+| Type | For |
+| --- | --- |
+| `feat`, `fix`, `perf` | A change in behavior: new, corrected, or faster |
+| `style` | The look of the interface, with the same behavior |
+| `refactor` | Code that behaves the same |
+| `docs`, `test`, `ci` | Only documentation, tests, or workflows |
+| `chore` | Dependencies, release preparation, and other upkeep |
+| `revert` | Undoing an earlier commit |
+| `merge` | A merge commit, and only that |
+
+The scope is the area in lower case, such as `web`, `store`, `icons`, `docker`,
+`agents`, or `release`. The description says what the commit does; the body says
+why.
+
+```text
+feat(home): add a new background option
+fix(store): preserve saved services after a failed write
+docs(docker): clarify volume ownership
+```
+
+## Before Committing
 
 Run the appropriate Makefile checks, then `make sensitive-check`. Review
 `git diff --cached --check`, `git diff --cached --stat`, and the complete staged
@@ -14,6 +40,24 @@ Use the existing Git signing configuration. If its signing agent is unavailable,
 restore access to that agent instead of disabling signing or replacing the signer.
 Commit identity, signing keys, and remotes are local configuration; do not copy
 them from another project into tracked files.
+
+## Merging Into Main
+
+A branch reaches `main` as one squash commit, or through a merge commit when its
+history is worth keeping. Judge the branch as a whole:
+
+- **Keep the history** when every commit is a self-contained step that passes
+  validation alone, and the steps are worth reading, reverting, or bisecting
+  apart, such as a refactor and then the behavior that needs it. Use
+  `git merge --no-ff` with the subject `merge(<scope>): integrate <summary>`.
+- **Squash** everything else: a single commit, one logical change, or commits
+  that record how the work went, such as work in progress and review fixes. Use
+  `git merge --squash`; the one commit describes the whole change.
+
+Merges from `main` into the branch are no reason to keep a history. Before either
+merge, bring the branch up to date with `main` and validate it. A squashed branch
+is not an ancestor of `main`: check that `git diff main <branch>` is empty before
+deleting it.
 
 ## Versions and History
 
