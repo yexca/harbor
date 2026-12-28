@@ -21,6 +21,7 @@ type PageElements =
   & Record<"#service-form" | "#site-form" | "#delete-form" | "#login-form", HTMLFormElement>
   & Record<"#site-icon-preview" | "#background-preview-image", HTMLImageElement>
   & Record<"#clock", HTMLTimeElement>
+  & Record<"#toast use", SVGUseElement>
   & Record<"#icon-link-details", HTMLDetailsElement>
   & Record<'link[rel="icon"]', HTMLLinkElement>;
 type ErrorSelector = "#form-error" | "#site-error" | "#delete-error" | "#login-error";
@@ -31,7 +32,8 @@ interface AppState {
   protected: boolean;
   loaded: boolean;
   saving: boolean;
-  visibilityPending: Set<string>;
+  // Services with a change on its way to the server; their card controls wait for it.
+  pendingServices: Set<string>;
   results: Service[];
   selectedId: string | null;
   editing: Service | null;
@@ -41,7 +43,7 @@ interface AppState {
   icon: string;
   iconManual: boolean;
   iconRequest: number;
-  iconController: AbortController | null;
+  iconFetch: { controller: AbortController; icon: Promise<string> } | null;
   lastIconURL: string;
   site: Site;
   // Drafts are undefined when unchanged; an empty icon or null background restores the default.
@@ -54,8 +56,8 @@ interface AppState {
 
 const $ = <K extends keyof PageElements>(selector: K) => document.querySelector(selector) as PageElements[K];
 const state: AppState = {
-  services: [], canEdit: false, protected: false, loaded: false, saving: false, visibilityPending: new Set(), results: [], selectedId: null,
-  editing: null, organizing: false, libraryScroll: 0, afterLogin: null, icon: "", iconManual: false, iconRequest: 0, iconController: null, lastIconURL: "",
+  services: [], canEdit: false, protected: false, loaded: false, saving: false, pendingServices: new Set(), results: [], selectedId: null,
+  editing: null, organizing: false, libraryScroll: 0, afterLogin: null, icon: "", iconManual: false, iconRequest: 0, iconFetch: null, lastIconURL: "",
   site: { title: document.title, icon: "", customIcon: false, background: document.documentElement.dataset.background || "" }, siteIcon: undefined, siteBackground: undefined, siteBackgroundPreview: "",
   toastTimer: undefined, clockTimer: undefined,
 };
@@ -230,7 +232,7 @@ function serviceCard(item: Service, home = false) {
     pin.setAttribute("aria-label", `${item.hidden ? "Show" : "Hide"} ${item.name} ${item.hidden ? "on" : "from"} home`);
     pin.setAttribute("aria-pressed", String(!item.hidden));
     pin.title = item.hidden ? "Show on home" : "Hide from home";
-    pin.disabled = state.visibilityPending.has(item.id);
+    pin.disabled = state.pendingServices.has(item.id);
     const label = document.createElement("span");
     label.textContent = item.hidden ? "Show on home" : "On home";
     pin.append(svg("home"), label);
@@ -241,7 +243,7 @@ function serviceCard(item: Service, home = false) {
     edit.setAttribute("aria-label", `Edit ${item.name}`);
     edit.title = `Edit ${item.name}`;
     edit.append(svg("edit"));
-    edit.disabled = state.visibilityPending.has(item.id);
+    edit.disabled = state.pendingServices.has(item.id);
     edit.addEventListener("click", () => openEditor(item));
     actions.append(pin, edit);
     article.append(actions);
@@ -258,7 +260,7 @@ function renderCards(grid: HTMLElement, items: Service[], home = false) {
   let cursor = grid.firstElementChild;
   for (const item of items) {
     const canEdit = !home && state.canEdit;
-    const pending = !home && state.visibilityPending.has(item.id);
+    const pending = !home && state.pendingServices.has(item.id);
     let view = previous.get(item.id);
     if (!view || view.item !== item || view.canEdit !== canEdit) {
       const element = serviceCard(item, home);
@@ -371,16 +373,16 @@ function openSettings() {
 
 async function toggleHome(id: string) {
   const item = state.services.find((service) => service.id === id);
-  if (!item || state.visibilityPending.has(id)) return;
-  state.visibilityPending.add(id);
+  if (!item || state.pendingServices.has(id)) return;
+  state.pendingServices.add(id);
   render();
   try {
     const saved = await api<Service>(`/api/services/${id}/visibility`, { method: "PATCH", body: JSON.stringify({ hidden: !item.hidden }) });
     state.services = state.services.map((service) => service.id === id ? saved : service);
   } catch (error) {
-    toast(messageOf(error));
+    toast(messageOf(error), true);
   } finally {
-    state.visibilityPending.delete(id);
+    state.pendingServices.delete(id);
     render();
     if ($("#apps-dialog").open) [...document.querySelectorAll<HTMLElement>("[data-home-id]")].find((button) => button.dataset.homeId === id)?.focus();
   }
@@ -412,8 +414,20 @@ async function load() {
 }
 
 function showError(selector: ErrorSelector, message: string) { const element = $(selector); element.textContent = message; element.hidden = !message; }
-function toast(message: string) {
+// A modal dialog covers the rest of the page and makes it inert, so the toast
+// belongs to the open dialog, above it in the top layer.
+function placeToast() {
+  const host = [...document.querySelectorAll<HTMLElement>("dialog[open]")].at(-1) ?? document.body;
+  if ($("#toast").parentElement === host) return;
+  host.append($("#toast"));
+  $("#toast").showPopover?.();
+}
+new MutationObserver(placeToast).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+
+function toast(message: string, failed = false) {
   clearTimeout(state.toastTimer);
+  $("#toast").classList.toggle("is-error", failed);
+  $("#toast use").setAttribute("href", failed ? "#i-close" : "#i-check");
   $("#toast span").textContent = message;
   $("#toast").hidden = false;
   state.toastTimer = setTimeout(() => { $("#toast").hidden = true; }, 3500);
@@ -429,8 +443,8 @@ function openLogin() {
 
 function cancelIconRequest() {
   state.iconRequest++;
-  state.iconController?.abort();
-  state.iconController = null;
+  state.iconFetch?.controller.abort();
+  state.iconFetch = null;
   $("#fetch-icon").disabled = false;
   $("#fetch-direct-icon").disabled = false;
 }
@@ -488,15 +502,16 @@ async function fetchIcon(direct = false, automatic = false) {
   cancelIconRequest();
   const request = state.iconRequest;
   const controller = new AbortController();
-  state.iconController = controller;
+  const icon = api<{ icon: string }>("/api/icon", { method: "POST", body: JSON.stringify({ url, direct }), signal: controller.signal }).then((data) => data.icon);
+  state.iconFetch = { controller, icon };
   if (!direct) state.lastIconURL = url;
   $("#fetch-icon").disabled = true;
   $("#fetch-direct-icon").disabled = true;
   $("#icon-status").textContent = "Looking for an icon… You can still save this service.";
   try {
-    const data = await api<{ icon: string }>("/api/icon", { method: "POST", body: JSON.stringify({ url, direct }), signal: controller.signal });
+    const fetched = await icon;
     if (request !== state.iconRequest || !$("#service-dialog").open) return;
-    state.icon = data.icon;
+    state.icon = fetched;
     state.iconManual = direct || !automatic;
     updatePreview();
     $("#icon-status").textContent = "Icon ready. It will be saved with your service.";
@@ -506,8 +521,22 @@ async function fetchIcon(direct = false, automatic = false) {
     if (request === state.iconRequest) {
       $("#fetch-icon").disabled = false;
       $("#fetch-direct-icon").disabled = false;
-      state.iconController = null;
+      state.iconFetch = null;
     }
+  }
+}
+
+// A service can be saved before its icon arrives; a second save then adds the icon.
+async function addFetchedIcon(service: Service, icon: Promise<string>) {
+  state.pendingServices.add(service.id);
+  try {
+    const saved = await api<Service>(`/api/services/${service.id}`, { method: "PUT", body: JSON.stringify({ ...service, icon: await icon }) });
+    state.services = state.services.map((item) => item.id === saved.id ? saved : item);
+  } catch (error) {
+    toast(`Saved ${service.name} without a new icon. ${messageOf(error)}`, true);
+  } finally {
+    state.pendingServices.delete(service.id);
+    render();
   }
 }
 
@@ -543,7 +572,7 @@ $("#search").addEventListener("keydown", (event) => {
 $("#clear-search").addEventListener("click", () => { $("#search").value = ""; state.selectedId = null; renderLibrary(); $("#search").focus(); });
 $("#service-name").addEventListener("input", updatePreview);
 $("#service-url").addEventListener("blur", () => fetchIcon(false, true));
-$("#service-url").addEventListener("input", () => { if (state.iconController) { cancelIconRequest(); state.lastIconURL = ""; $("#icon-status").textContent = "Address changed. Leave the field to fetch its icon."; } });
+$("#service-url").addEventListener("input", () => { if (state.iconFetch) { cancelIconRequest(); state.lastIconURL = ""; $("#icon-status").textContent = "Address changed. Leave the field to fetch its icon."; } });
 $("#fetch-icon").addEventListener("click", () => fetchIcon());
 $("#fetch-direct-icon").addEventListener("click", () => fetchIcon(true));
 $("#upload-icon").addEventListener("click", () => $("#icon-file").click());
@@ -604,13 +633,19 @@ $("#service-form").addEventListener("submit", async (event) => {
   if (!name) { showError("#form-error", "Enter a service name."); $("#service-name").focus(); return; }
   const item = { name, url, description: $("#service-description").value.trim(), icon: state.icon, hidden: !$("#service-on-home").checked };
   const editing = state.editing;
-  cancelIconRequest();
+  // Enter in the address field submits without leaving it, so its icon is not requested yet.
+  if (!state.iconFetch) fetchIcon(false, true);
+  const iconFetch = state.iconFetch;
   setSaving(true);
   $("#save-button").textContent = "Saving…";
   try {
     const saved = await api<Service>(editing ? `/api/services/${editing.id}` : "/api/services", { method: editing ? "PUT" : "POST", body: JSON.stringify(item) });
     if (editing) state.services = state.services.map((service) => service.id === editing.id ? saved : service);
     else { state.services.push(saved); $("#search").value = ""; }
+    if (iconFetch) {
+      state.iconFetch = null; // Closing the editor cancels only a request it still owns.
+      addFetchedIcon(saved, iconFetch.icon);
+    }
     $("#service-dialog").close();
     render();
     toast(editing ? "Changes saved." : `${saved.name} added to your services.`);
@@ -774,7 +809,7 @@ $("#access-button").addEventListener("click", async () => {
     updateAccess();
     render();
     toast("Editing is locked.");
-  } catch (error) { toast(messageOf(error)); }
+  } catch (error) { toast(messageOf(error), true); }
 });
 $("#login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -797,17 +832,20 @@ $("#login-form").addEventListener("submit", async (event) => {
 
 document.querySelectorAll<HTMLElement>("[data-close]").forEach((button) => button.addEventListener("click", () => { if (!state.saving) document.querySelector<HTMLDialogElement>(`#${button.dataset.close}`)?.close(); }));
 document.querySelectorAll("dialog").forEach((dialog) => {
-  dialog.addEventListener("cancel", (event) => { if (state.saving) event.preventDefault(); });
-  dialog.addEventListener("click", (event) => {
-    if (event.target !== dialog || state.saving) return;
+  const isOutside = (event: MouseEvent) => {
     const rect = dialog.getBoundingClientRect();
-    if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
-  });
+    return event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
+  };
+  // Selecting text can end outside the dialog; only a press that also starts there dismisses it.
+  let pressedOutside = false;
+  dialog.addEventListener("pointerdown", (event) => { pressedOutside = isOutside(event); });
+  dialog.addEventListener("cancel", (event) => { if (state.saving) event.preventDefault(); });
+  dialog.addEventListener("click", (event) => { if (pressedOutside && isOutside(event) && !state.saving) dialog.close(); });
 });
 $("#service-dialog").addEventListener("close", () => {
   cancelIconRequest();
   openLibrary({ organize: true, resume: true, focusSearch: false });
-  const edited = state.editing && cardViews.get($("#service-grid"))?.get(state.editing.id)?.element.querySelector<HTMLElement>(".edit-card");
+  const edited = state.editing && cardViews.get($("#service-grid"))?.get(state.editing.id)?.element.querySelector<HTMLElement>(".edit-card:enabled");
   (edited || $("#add-card")).focus({ preventScroll: true });
 });
 $("#login-dialog").addEventListener("close", () => { $("#password").value = ""; });

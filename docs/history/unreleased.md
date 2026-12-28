@@ -25,6 +25,19 @@
   each device picks the new **Custom** background choice, which uploads an image
   directly when none exists.
 
+## Fixes
+
+- Find icons on pages that are not encoded as UTF-8, such as GBK. Fetching one
+  could end without an answer.
+- Keep a form open when a text selection ends outside it.
+- Show toasts above All apps and other panels, and mark failures with their own icon.
+- Keep the layout of All apps and the editors while they close.
+- Add an icon that is still being fetched when its service is saved, including after
+  pressing Enter in the address field.
+- Finish requests in progress before the server stops.
+- Refuse to start from a `services.json` without a `services` list, instead of
+  starting empty and replacing the file on the next save.
+
 ## Development
 
 - Write the browser script in strict TypeScript. Building from source now needs

@@ -35,8 +35,10 @@ editing preserves position. There is no sorting or grouping field.
 ## Compatibility and Durability
 
 An absent file starts an empty collection. The first successful mutation creates
-the file. Invalid JSON, unsupported schema versions, duplicate/missing IDs, and
-invalid saved services fail startup without silently replacing the file.
+the file. Invalid JSON, a missing `services` list, unsupported schema versions,
+duplicate/missing IDs, and invalid saved services fail startup without silently
+replacing the file. An empty collection is saved as an empty list. A file without
+`version` is read as version `1`.
 
 Older records without `hidden` deserialize to `false`, preserving existing home
 cards. Retain this behavior when changing the data model.

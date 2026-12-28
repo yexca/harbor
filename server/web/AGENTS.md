@@ -29,7 +29,8 @@ The root [`AGENTS.md`](../../AGENTS.md) invariants apply here. Read the
   images, inline scripts, or inline styles.
 - Reuse the existing helper for each concern: `api` for requests, `storageGet`
   and `storageSet` for preferences, `$` for page elements, `showError` for a
-  failure in a form, and `toast` for a result outside one.
+  failure in a form, and `toast` for a result outside one, marked as `failed` when
+  it is an error.
 - API and element types are written by hand, and the compiler cannot compare
   them with their source. When the Go JSON or an `index.html` ID changes, update
   `Service`, `Session`, `Site`, or `PageElements` in the same change.

@@ -69,6 +69,9 @@ files. This does not coordinate multiple containers sharing a directory. Do not
 scale replicas against the same data directory. Keep free disk space available
 for both the current file and the replacement snapshot.
 
+When it is stopped, Harbor finishes the requests in progress for up to five seconds
+before it exits. A second stop signal ends it immediately.
+
 The backend performs no scheduled polling. Sessions are memory-only and reset
 on restart. A healthy `/healthz` does not guarantee available disk space or
 that the configured NAS services can be reached.

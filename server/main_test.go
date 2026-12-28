@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func testApp(t *testing.T, password string) *application {
@@ -162,18 +164,47 @@ func TestHomeVisibilityPreservesExistingServices(t *testing.T) {
 }
 
 func TestCorruptConfigurationPreserved(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "services.json")
-	raw := []byte("{incomplete")
-	if err := os.WriteFile(file, raw, 0600); err != nil {
-		t.Fatal(err)
+	// Without a services list, starting empty would let the next save replace the file.
+	for _, raw := range []string{
+		"{incomplete",
+		"null",
+		"{}",
+		`{"version":1}`,
+		`{"version":1,"services":null}`,
+		`{"version":1,"servces":[{"id":"1","name":"Emby","url":"http://nas.example:8096"}]}`,
+		`{"version":2,"services":[]}`,
+	} {
+		dir := t.TempDir()
+		file := filepath.Join(dir, "services.json")
+		if err := os.WriteFile(file, []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := openStore(dir); err == nil {
+			t.Errorf("corrupt config was silently accepted: %s", raw)
+		}
+		after, err := os.ReadFile(file)
+		if err != nil || string(after) != raw {
+			t.Errorf("corrupt config was overwritten: %s", raw)
+		}
 	}
-	if _, err := openStore(dir); err == nil {
-		t.Fatal("corrupt config was silently accepted")
-	}
-	after, err := os.ReadFile(file)
-	if err != nil || !bytes.Equal(raw, after) {
-		t.Fatal("corrupt config was overwritten")
+}
+
+func TestConfigurationWithoutVersionLoads(t *testing.T) {
+	for raw, want := range map[string]int{
+		`{"services":[]}`: 0,
+		`{"services":[{"id":"1","name":"Emby","url":"http://nas.example:8096"}]}`: 1,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "services.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		s, err := openStore(dir)
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		if got := len(s.list()); got != want {
+			t.Fatalf("%s: loaded %d services", raw, got)
+		}
 	}
 }
 
@@ -228,6 +259,55 @@ func TestAuthenticationAndRequestProtection(t *testing.T) {
 	}
 }
 
+func TestShutdownWaitsForRequests(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started, finish := make(chan struct{}), make(chan struct{})
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-finish
+		io.WriteString(w, "saved")
+	})}
+	closing := make(chan struct{})
+	server.RegisterOnShutdown(func() { close(closing) })
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	stopped := make(chan error, 1)
+	go func() { stopped <- serve(ctx, server, listener) }()
+	type result struct {
+		body string
+		err  error
+	}
+	response := make(chan result, 1)
+	go func() {
+		resp, err := http.Get("http://" + listener.Addr().String())
+		if err != nil {
+			response <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		response <- result{string(body), err}
+	}()
+	<-started
+	stop()
+	<-closing
+	select {
+	case err := <-stopped:
+		t.Fatalf("stopped before the request finished: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(finish)
+	if got := <-response; got.err != nil || got.body != "saved" {
+		t.Fatalf("request was cut off: %+v", got)
+	}
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestInputAndAssetHandling(t *testing.T) {
 	handler := testApp(t, "").handler()
 	for _, badURL := range []string{"javascript:alert(1)", "file:///etc/passwd", "https://u:p@example.com", "https://", "http://example.com:invalid"} {
@@ -275,6 +355,9 @@ func TestIconDiscovery(t *testing.T) {
 				t.Error("HTML entities not decoded")
 			}
 			io.WriteString(w, safe)
+		case "/legacy-encoding":
+			// GBK text is not valid UTF-8, and case conversion changes its length.
+			io.WriteString(w, `<html><HEAD><link rel="icon" href="/assets/mark.svg"><title>`+strings.Repeat("\xd6\xd0", 200)+`</title></HEAD><body><link rel="icon" href="/wrong"></body></html>`)
 		case "/no-icon":
 			io.WriteString(w, "<html><head></head></html>")
 		case "/favicon.ico":
@@ -286,7 +369,7 @@ func TestIconDiscovery(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	for _, path := range []string{"/app", "/no-icon", "/assets/mark.svg"} {
+	for _, path := range []string{"/app", "/legacy-encoding", "/no-icon", "/assets/mark.svg"} {
 		u, _ := url.Parse(server.URL + path)
 		icon, err := discoverIcon(context.Background(), server.Client(), u, path == "/assets/mark.svg")
 		if err != nil || !strings.HasPrefix(icon, "data:image/svg+xml;base64,") {

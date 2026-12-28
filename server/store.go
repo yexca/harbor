@@ -71,15 +71,22 @@ func openStore(dir string) (*store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(raw, &s.data); err != nil {
+	// A file without a version is read as version 1.
+	saved := database{Version: 1}
+	if err := json.Unmarshal(raw, &saved); err != nil {
 		return nil, fmt.Errorf("invalid services.json (the file has been preserved): %w", err)
 	}
-	if s.data.Version != 1 || len(s.data.Services) > maxServices {
+	if saved.Version != 1 || len(saved.Services) > maxServices {
 		return nil, errors.New("unsupported or oversized services.json")
 	}
+	// Harbor writes the list even when it is empty. Starting without one would let
+	// the next save replace a file whose services were not understood.
+	if saved.Services == nil {
+		return nil, errors.New("services.json has no services list (the file has been preserved)")
+	}
 	ids := make(map[string]bool)
-	for i := range s.data.Services {
-		item := &s.data.Services[i]
+	for i := range saved.Services {
+		item := &saved.Services[i]
 		if item.ID == "" || ids[item.ID] {
 			return nil, errors.New("services.json contains missing or duplicate IDs")
 		}
@@ -88,6 +95,7 @@ func openStore(dir string) (*store, error) {
 			return nil, fmt.Errorf("invalid saved service %s: %w", item.ID, err)
 		}
 	}
+	s.data = saved
 	return s, nil
 }
 

@@ -43,6 +43,9 @@ current direction and constrain future UI changes.
   preview, and Show on home. Closing the editor returns to All apps with the same
   search and scroll position.
 - Explain failures near the action and preserve the entered form values.
+- Show toasts above open panels, and give failures a different icon from successes.
+- An outside click dismisses a panel only when the press also starts outside it, so
+  selecting text past the edge keeps a form open.
 - Confirm deletion; hiding a card must never delete its service.
 
 ## Accessibility and Responsiveness

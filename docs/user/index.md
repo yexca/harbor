@@ -50,6 +50,10 @@ are rejected. The saved address must be reachable from your browsing device.
 Apple touch icons, then `/favicon.ico`. You can also upload an image or fetch a
 direct image URL. Icons are stored locally; they are not refreshed automatically.
 
+You can save a service while its icon is still being fetched. The icon is added when
+it arrives, and the card's controls stay disabled until then. Keep the page open; if
+the fetch fails, a message says so and the service stays saved.
+
 PNG, JPEG, GIF, WebP, ICO, and simple SVG are supported, up to 512 KiB. Active SVG
 content is rejected. If fetching fails, keep the initials or upload an image;
 an icon is not required to save a service. The NAS must trust the site's TLS

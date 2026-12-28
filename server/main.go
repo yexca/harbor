@@ -15,6 +15,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,6 +39,9 @@ var assets embed.FS
 var pageTemplate = template.Must(template.ParseFS(assets, "web/index.html"))
 
 const defaultTitle = "Harbor"
+
+// Container runtimes usually wait ten seconds before they kill the process.
+const shutdownTimeout = 5 * time.Second
 
 type application struct {
 	store      *store
@@ -74,16 +78,35 @@ func main() {
 	server := &http.Server{Addr: addr, Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		server.Shutdown(shutdown)
-	}()
-	log.Printf("Harbor is listening on %s; data: %s; edit protection: %t", addr, s.path, a.password != "")
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	// A second signal ends the process without waiting for requests.
+	context.AfterFunc(ctx, stop)
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
 		log.Fatal(err)
 	}
+	log.Printf("Harbor is listening on %s; data: %s; edit protection: %t", addr, s.path, a.password != "")
+	if err := serve(ctx, server, listener); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// Handle requests until ctx ends, then let the ones in progress finish.
+// http.Server.Serve returns as soon as Shutdown starts, so wait for Shutdown too.
+func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	stopped := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		stopped <- server.Shutdown(shutdown)
+	}()
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	if err := <-stopped; err != nil {
+		log.Printf("stopped with requests in progress: %v", err)
+	}
+	return nil
 }
 
 func env(key, fallback string) string {

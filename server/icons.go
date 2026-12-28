@@ -179,10 +179,14 @@ var tagPattern = regexp.MustCompile(`(?is)<(?:link|base)\b(?:[^>"']|"[^"]*"|'[^'
 var attrPattern = regexp.MustCompile(`(?is)([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>` + "`" + `]+))`)
 var inactivePattern = regexp.MustCompile(`(?is)<!--.*?-->|<script\b[^>]*>.*?</script\s*>|<style\b[^>]*>.*?</style\s*>`)
 
+// Matched in the page itself: lowercasing first changes the length of text that
+// is not valid UTF-8, so an offset from the copy can lie outside the page.
+var headEndPattern = regexp.MustCompile(`(?i)</head>`)
+
 func iconLinks(raw []byte, base *url.URL) []*url.URL {
 	page := inactivePattern.ReplaceAllString(string(raw), "")
-	if end := strings.Index(strings.ToLower(page), "</head>"); end >= 0 {
-		page = page[:end]
+	if end := headEndPattern.FindStringIndex(page); end != nil {
+		page = page[:end[0]]
 	}
 	tags := tagPattern.FindAllString(page, 64)
 	var icons []*url.URL

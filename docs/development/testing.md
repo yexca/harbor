@@ -32,7 +32,8 @@ compiler first when needed. There is no bundling step.
 
 Go tests cover CRUD across restarts, concurrent writes, write failures, invalid
 configuration preservation, editing sessions, request validation, home visibility
-compatibility, embedded assets, icon discovery, and unsafe image/address rejection.
+compatibility, embedded assets, icon discovery, unsafe image/address rejection, and
+finishing requests during shutdown.
 
 For optional coverage, run `go test -cover ./...`. Add tests for observable
 contracts or regressions, not line-by-line implementation details.
@@ -46,7 +47,9 @@ or the Go types.
 For motion changes, also check rapid open/close, switching between Settings,
 All apps and the editor, nested delete cancellation, and reduced motion. Search
 must keep the home cards intact and, in Edit mode, retain the final add tile.
-Check that closing the editor restores the search and scroll position. Check both themes
+Check that closing the editor restores the search and scroll position, that a toast
+stays visible above a full All apps panel, and that selecting text past the edge of a
+form keeps it open. Save a service while its icon is being fetched. Check both themes
 and a narrow touch viewport; blur should remain confined to glass surfaces.
 In the service editor, focus and refocus Name, including an 80-character value,
 at narrow widths and short viewport heights. Only the form body should scroll

@@ -110,7 +110,7 @@
   .notice { width: max-content; max-width: 100%; margin: 0 auto; padding: 16px 16px 16px 22px; border: 1px solid var(--glass-border); border-radius: 18px; background: var(--glass); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px); display: flex; align-items: center; gap: 20px; font-size: .875rem; }
 }
 @layer panels {
-  dialog { --dialog-from: translateY(16px) scale(.98); padding: 0; border: 1px solid var(--panel-edge); border-radius: 24px; width: min(480px, calc(100% - 32px)); max-height: calc(100svh - 40px); color: var(--text); background: var(--panel-sheen), var(--panel); box-shadow: 0 32px 80px rgba(6, 12, 24, .24), 0 6px 18px rgba(6, 12, 24, .08); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+  dialog { --dialog-from: translateY(16px) scale(.98); flex-direction: column; padding: 0; border: 1px solid var(--panel-edge); border-radius: 24px; width: min(480px, calc(100% - 32px)); max-height: calc(100svh - 40px); color: var(--text); background: var(--panel-sheen), var(--panel); box-shadow: 0 32px 80px rgba(6, 12, 24, .24), 0 6px 18px rgba(6, 12, 24, .08); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
   /* Frost only the surface: full-viewport blur compounds the card filters. */
   dialog::backdrop { background: rgba(6, 12, 24, .26); }
   dialog[open] { animation: enter var(--motion-surface) var(--ease-out); }
@@ -277,8 +277,9 @@
   .switch:checked { background: var(--accent); }
   :root[data-theme="dark"] .switch:checked { background: #5d82f5; }
   .switch:checked::after { transform: translateX(16px); }
-  .toast { position: fixed; z-index: 10; bottom: 28px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100% - 32px); padding: 10px 18px 10px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--panel-edge); border-radius: 999px; box-shadow: 0 12px 32px rgba(6, 12, 24, .18); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); font-size: .8125rem; font-weight: 500; }
+  .toast { position: fixed; z-index: 10; inset: auto auto 28px 50%; margin: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; width: max-content; max-width: calc(100% - 32px); padding: 10px 18px 10px 14px; background: var(--panel); color: var(--text); border: 1px solid var(--panel-edge); border-radius: 999px; box-shadow: 0 12px 32px rgba(6, 12, 24, .18); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); font-size: .8125rem; font-weight: 500; }
   .toast .icon { color: #fff; background: #2fb67c; border-radius: 50%; padding: 3px; width: 18px; height: 18px; stroke-width: 2.4; }
+  .toast.is-error .icon { background: #d4394f; }
   .button, .icon-button, .home-pin, .add-card, .settings-row, .wallpaper-choices button { transition: background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast), scale var(--motion-fast) var(--ease-out); }
   .button:active:not(:disabled), .icon-button:active:not(:disabled), .home-pin:active:not(:disabled), .add-card:active, .settings-row:active:not(:disabled), .wallpaper-choices button:active, .settings-trigger:active, .apps-trigger:active { scale: .96; }
   .settings-toggle { min-height: 44px; }
