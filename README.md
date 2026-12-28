@@ -126,3 +126,12 @@ make sensitive-check # Review index and non-ignored working files
 The executable is written to `bin/harbor` (`bin/harbor.exe` on Windows).
 See [commit and release](docs/development/commit-and-release.md) for version,
 signing, and release conventions.
+
+## License
+
+Copyright (C) 2026 yexca
+
+Harbor is free software under the [GNU Affero General Public License](LICENSE),
+version 3 or any later version (`AGPL-3.0-or-later`). It comes without any
+warranty. If you modify Harbor and let others use it over a network, the license
+requires you to offer them the source code of your version.

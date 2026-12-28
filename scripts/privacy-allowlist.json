@@ -8,5 +8,15 @@
     "url": "http://www.w3.org/2000/svg",
     "files": ["server/web/index.html", "server/web/app.ts", "server/web/favicon.svg", "server/main_test.go", "scripts/privacy-allowlist.json"],
     "reason": "Standard SVG XML namespace, not a fetched service destination."
+  },
+  {
+    "url": "https://fsf.org/",
+    "files": ["LICENSE", "scripts/privacy-allowlist.json"],
+    "reason": "Part of the verbatim AGPLv3 text, which may not be changed; not a runtime request."
+  },
+  {
+    "url": "https://www.gnu.org/licenses/",
+    "files": ["LICENSE", "scripts/privacy-allowlist.json"],
+    "reason": "Part of the verbatim AGPLv3 text, which may not be changed; not a runtime request."
   }
 ]
