@@ -8,15 +8,15 @@ interface Site { title: string; icon: string; customIcon: boolean; background: s
 // Elements the script looks up, grouped by type. Keep them in step with index.html:
 // the compiler checks that lookups use this list, not that the markup matches it.
 type PageElements =
-  & Record<"#site-title" | "#footer-title" | "#date" | "#home-grid" | "#home-count" | "#empty-home" | "#loading" | "#load-error" | "#load-error p", HTMLElement>
-  & Record<"#service-grid" | "#service-count" | "#search-hint" | "#library-hint" | "#library-empty" | "#no-results" | "#access-button span" | "#toast" | "#toast span", HTMLElement>
+  & Record<"#site-title" | "#date" | "#home-grid" | "#home-count" | "#empty-home" | "#loading" | "#load-error" | "#load-error p", HTMLElement>
+  & Record<"#service-grid" | "#apps-body" | "#search-hint" | "#wallpaper-status" | "#library-empty" | "#no-results" | "#access-button span" | "#toast" | "#toast span", HTMLElement>
   & Record<"#dialog-title" | "#icon-preview" | "#icon-status" | "#site-icon-status" | "#background-status" | "#background-empty" | "#delete-description", HTMLElement>
   & Record<"#service-dialog .dialog-body" | "#site-dialog .dialog-body" | ErrorSelector, HTMLElement>
-  & Record<"#settings-button" | "#open-apps" | "#manage-apps" | "#add-button" | "#customize-button" | "#custom-wallpaper" | "#access-button" | "#retry-button" | "#clear-search", HTMLButtonElement>
+  & Record<"#settings-button" | "#open-apps" | "#manage-apps" | "#organize-button" | "#add-card" | "#customize-button" | "#custom-wallpaper" | "#access-button" | "#retry-button" | "#clear-search", HTMLButtonElement>
   & Record<"#fetch-icon" | "#fetch-direct-icon" | "#upload-icon" | "#reset-icon" | "#save-button" | "#delete-button" | "#confirm-delete" | "#login-submit", HTMLButtonElement>
   & Record<"#upload-site-icon" | "#reset-site-icon" | "#upload-background" | "#remove-background" | "#site-save", HTMLButtonElement>
   & Record<"#search" | "#clock-format" | "#service-name" | "#service-url" | "#service-description" | "#service-on-home" | "#icon-url" | "#icon-file", HTMLInputElement>
-  & Record<"#site-title-input" | "#site-icon-file" | "#background-file" | "#password", HTMLInputElement>
+  & Record<"#site-title-input" | "#site-icon-file" | "#background-file" | "#wallpaper-file" | "#password", HTMLInputElement>
   & Record<"#apps-dialog" | "#settings-dialog" | "#service-dialog" | "#site-dialog" | "#delete-dialog" | "#login-dialog", HTMLDialogElement>
   & Record<"#service-form" | "#site-form" | "#delete-form" | "#login-form", HTMLFormElement>
   & Record<"#site-icon-preview" | "#background-preview-image", HTMLImageElement>
@@ -35,7 +35,8 @@ interface AppState {
   results: Service[];
   selectedId: string | null;
   editing: Service | null;
-  editorReturn: "settings" | "apps" | null;
+  organizing: boolean;
+  libraryScroll: number;
   afterLogin: (() => void) | null;
   icon: string;
   iconManual: boolean;
@@ -54,7 +55,7 @@ interface AppState {
 const $ = <K extends keyof PageElements>(selector: K) => document.querySelector(selector) as PageElements[K];
 const state: AppState = {
   services: [], canEdit: false, protected: false, loaded: false, saving: false, visibilityPending: new Set(), results: [], selectedId: null,
-  editing: null, editorReturn: null, afterLogin: null, icon: "", iconManual: false, iconRequest: 0, iconController: null, lastIconURL: "",
+  editing: null, organizing: false, libraryScroll: 0, afterLogin: null, icon: "", iconManual: false, iconRequest: 0, iconController: null, lastIconURL: "",
   site: { title: document.title, icon: "", customIcon: false, background: document.documentElement.dataset.background || "" }, siteIcon: undefined, siteBackground: undefined, siteBackgroundPreview: "",
   toastTimer: undefined, clockTimer: undefined,
 };
@@ -89,7 +90,12 @@ function applyBackgroundImage(url: string) {
 }
 document.querySelectorAll<HTMLElement>("[data-theme-choice]").forEach((button) => button.addEventListener("click", () => { applyTheme(button.dataset.themeChoice); storageSet("harbor-theme", preferences.theme); }));
 document.querySelectorAll<HTMLElement>("[data-wallpaper-choice]").forEach((button) => button.addEventListener("click", () => {
-  if (button.dataset.wallpaperChoice === "custom" && !state.site.background) { openSiteEditor(); return; }
+  $("#wallpaper-status").textContent = "";
+  if (button.dataset.wallpaperChoice === "custom" && !state.site.background) {
+    if (state.canEdit) $("#wallpaper-file").click();
+    else { state.afterLogin = openSettings; openLogin(); }
+    return;
+  }
   applyWallpaper(button.dataset.wallpaperChoice);
   storageSet("harbor-wallpaper", preferences.wallpaper);
 }));
@@ -102,7 +108,6 @@ function applySite(site: Site) {
   state.site = site;
   document.title = site.title;
   $("#site-title").textContent = site.title;
-  $("#footer-title").textContent = site.title;
   $('link[rel="icon"]').href = site.icon;
   applyBackgroundImage(site.background);
   applyWallpaper();
@@ -194,6 +199,9 @@ function serviceCard(item: Service, home = false) {
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   link.setAttribute("aria-label", `Open ${item.name} in a new tab`);
+  let host = item.url;
+  try { host = new URL(item.url).host; } catch { /* Saved URLs are validated by the server. */ }
+  link.title = [item.name, item.description, host].filter(Boolean).join("\n");
   const icon = document.createElement("div");
   icon.className = "service-icon";
   setIcon(icon, item.name, item.icon);
@@ -202,14 +210,13 @@ function serviceCard(item: Service, home = false) {
   const name = document.createElement("h2");
   name.className = "card-title";
   name.textContent = item.name;
-  name.title = item.name;
-  const description = document.createElement("p");
-  description.className = "card-description";
-  let host = item.url;
-  try { host = new URL(item.url).host; } catch { /* Saved URLs are validated by the server. */ }
-  description.textContent = home ? (item.description || host) : host;
-  description.title = item.description || item.url;
-  copy.append(name, description);
+  copy.append(name);
+  if (!home) {
+    const address = document.createElement("p");
+    address.className = "card-description";
+    address.textContent = host;
+    copy.append(address);
+  }
   link.append(icon, copy);
   if (home) link.append(svg("arrow", "icon card-arrow"));
   article.append(link);
@@ -268,31 +275,26 @@ function renderCards(grid: HTMLElement, items: Service[], home = false) {
   cardViews.set(grid, next);
 }
 
+function setOrganizing(organizing: boolean) {
+  state.organizing = organizing;
+  renderLibrary();
+}
+
 function renderLibrary() {
+  const organizing = state.organizing && state.canEdit;
+  $("#apps-dialog").classList.toggle("is-organizing", organizing);
+  $("#organize-button").textContent = organizing ? "Done" : "Edit";
+  $("#organize-button").hidden = !state.services.length;
+  // An empty collection offers its first step without entering Edit.
+  $("#add-card").hidden = !state.loaded || (!organizing && state.services.length > 0);
   const query = $("#search").value.trim().toLowerCase();
   const filtered = state.services.filter((item) => `${item.name} ${item.description} ${item.url}`.toLowerCase().includes(query));
-  const grid = $("#service-grid");
-  renderCards(grid, filtered);
+  renderCards($("#service-grid"), filtered);
   state.results = filtered;
   if (!filtered.some((item) => item.id === state.selectedId)) state.selectedId = filtered[0]?.id ?? null;
   markSelected();
-  $("#service-count").textContent = String(state.services.length);
   $("#library-empty").hidden = !state.loaded || state.services.length > 0;
-  $("#library-hint").textContent = state.canEdit ? "Choose which apps appear on your home screen." : "Unlock editing in Settings to organize your apps.";
   $("#no-results").hidden = !state.loaded || !state.services.length || filtered.length > 0;
-  if (state.loaded && !grid.querySelector(".add-card")) {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.className = "add-card";
-    const circle = document.createElement("span");
-    circle.className = "add-circle";
-    circle.append(svg("plus"));
-    const text = document.createElement("span");
-    text.textContent = "Add a service";
-    add.append(circle, text);
-    add.addEventListener("click", () => openEditor());
-    grid.append(add);
-  }
 }
 
 // Enter in the search box opens the selected match; arrow keys move the selection.
@@ -331,27 +333,38 @@ function render() {
 }
 
 function closeNavigationPanels() {
+  if ($("#apps-dialog").open) state.libraryScroll = $("#apps-body").scrollTop;
   $("#settings-dialog").close();
   $("#apps-dialog").close();
 }
 
-function openLibrary(focusSearch = false) {
-  if ($("#service-dialog").open || $("#login-dialog").open || $("#delete-dialog").open) return;
-  if ($("#apps-dialog").open) {
-    if (focusSearch) $("#search").focus();
-    return;
-  }
+// Focusing the search box on a touch device would raise the on-screen keyboard.
+const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)");
+interface LibraryOptions { query?: string; organize?: boolean; resume?: boolean; focusSearch?: boolean }
+// Resuming keeps the search and scroll position from before an editor or sign-in.
+function openLibrary({ query = "", organize = false, resume = false, focusSearch = finePointer.matches }: LibraryOptions = {}) {
+  if (document.querySelector("#apps-dialog[open], #service-dialog[open], #login-dialog[open], #delete-dialog[open]")) return;
   closeNavigationPanels();
-  $("#search").value = "";
-  state.selectedId = null;
-  renderLibrary();
+  if (!resume) {
+    $("#search").value = query;
+    state.selectedId = null;
+    state.libraryScroll = 0;
+  }
+  setOrganizing(organize);
   $("#apps-dialog").showModal();
+  $("#apps-body").scrollTop = state.libraryScroll;
   if (focusSearch) $("#search").focus();
+}
+
+function openOrganizer() {
+  if (!state.canEdit) { state.afterLogin = openOrganizer; openLogin(); return; }
+  openLibrary({ organize: true });
 }
 
 function openSettings() {
   if ($("#settings-dialog").open) return;
   closeNavigationPanels();
+  $("#wallpaper-status").textContent = "";
   $("#settings-dialog").showModal();
   $("#settings-button").setAttribute("aria-expanded", "true");
 }
@@ -376,7 +389,6 @@ async function toggleHome(id: string) {
 function updateAccess() {
   $("#access-button").hidden = !state.protected;
   $("#access-button span").textContent = state.canEdit ? "Lock editing" : "Unlock editing";
-  $("#add-button").disabled = !state.loaded;
 }
 
 async function load() {
@@ -425,7 +437,6 @@ function cancelIconRequest() {
 
 function openEditor(item: Service | null = null) {
   if (!state.canEdit) { state.afterLogin = () => openEditor(item); openLogin(); return; }
-  state.editorReturn = $("#settings-dialog").open ? "settings" : "apps";
   closeNavigationPanels();
   cancelIconRequest();
   state.editing = item;
@@ -500,10 +511,20 @@ async function fetchIcon(direct = false, automatic = false) {
   }
 }
 
-$("#add-button").addEventListener("click", () => openEditor());
+$("#add-card").addEventListener("click", () => openEditor());
 $("#settings-button").addEventListener("click", openSettings);
 $("#open-apps").addEventListener("click", () => openLibrary());
-$("#manage-apps").addEventListener("click", () => openLibrary());
+$("#manage-apps").addEventListener("click", openOrganizer);
+$("#organize-button").addEventListener("click", () => {
+  if (state.canEdit) { setOrganizing(!state.organizing); return; }
+  state.afterLogin = () => openLibrary({ organize: true, resume: true });
+  openLogin();
+});
+// Opening an app finishes the visit; a modified click opens several in a row.
+$("#service-grid").addEventListener("click", (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || !(event.target instanceof Element) || !event.target.closest(".card-link")) return;
+  $("#apps-dialog").close();
+});
 $("#settings-dialog").addEventListener("close", () => $("#settings-button").setAttribute("aria-expanded", "false"));
 $("#retry-button").addEventListener("click", load);
 $("#search").addEventListener("input", () => { state.selectedId = null; renderLibrary(); });
@@ -517,10 +538,7 @@ $("#search").addEventListener("keydown", (event) => {
   }
   if (event.key !== "Enter") return;
   event.preventDefault();
-  const link = document.querySelector<HTMLElement>("#service-grid .library-card.is-selected .card-link");
-  if (!link) return;
-  link.click();
-  $("#apps-dialog").close();
+  document.querySelector<HTMLElement>("#service-grid .library-card.is-selected .card-link")?.click();
 });
 $("#clear-search").addEventListener("click", () => { $("#search").value = ""; state.selectedId = null; renderLibrary(); $("#search").focus(); });
 $("#service-name").addEventListener("input", updatePreview);
@@ -630,6 +648,33 @@ function updateSitePreview() {
   $("#remove-background").hidden = !background;
 }
 
+function checkBackground(file: File) {
+  if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.type)) throw new Error("Choose a JPEG, PNG, GIF, or WebP image.");
+  if (file.size > 10 * 1024 * 1024) throw new Error("Choose an image smaller than 10 MB.");
+}
+
+async function uploadBackground(file: File) {
+  applySite(await api<Site>("/api/site/background", { method: "PUT", body: file, headers: { "Content-Type": file.type } }));
+  // Uploading a background is a clear request to see it on this device.
+  applyWallpaper("custom");
+  storageSet("harbor-wallpaper", preferences.wallpaper);
+}
+
+$("#wallpaper-file").addEventListener("change", async () => {
+  const file = $("#wallpaper-file").files?.[0];
+  $("#wallpaper-file").value = "";
+  if (!file) return;
+  const status = $("#wallpaper-status");
+  $("#custom-wallpaper").disabled = true;
+  try {
+    checkBackground(file);
+    status.textContent = "Uploading…";
+    await uploadBackground(file);
+    status.textContent = "";
+  } catch (error) { status.textContent = messageOf(error); }
+  finally { $("#custom-wallpaper").disabled = false; }
+});
+
 $("#customize-button").addEventListener("click", openSiteEditor);
 $("#upload-site-icon").addEventListener("click", () => $("#site-icon-file").click());
 $("#upload-background").addEventListener("click", () => $("#background-file").click());
@@ -660,9 +705,8 @@ $("#background-file").addEventListener("change", async () => {
   const file = $("#background-file").files?.[0];
   $("#background-file").value = "";
   if (!file) return;
-  if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(file.type)) { $("#background-status").textContent = "Choose a JPEG, PNG, GIF, or WebP image."; return; }
-  if (file.size > 10 * 1024 * 1024) { $("#background-status").textContent = "Choose an image smaller than 10 MB."; return; }
   try {
+    checkBackground(file);
     const preview = await readDataURL(file);
     if (!$("#site-dialog").open) return;
     state.siteBackground = file;
@@ -687,10 +731,7 @@ $("#site-form").addEventListener("submit", async (event) => {
     if (background === null) applySite(await api<Site>("/api/site/background", { method: "DELETE" }));
     else if (background) {
       $("#site-save").textContent = "Uploading…";
-      applySite(await api<Site>("/api/site/background", { method: "PUT", body: background, headers: { "Content-Type": background.type } }));
-      // Uploading a background is a clear request to see it on this device.
-      applyWallpaper("custom");
-      storageSet("harbor-wallpaper", preferences.wallpaper);
+      await uploadBackground(background);
     }
     state.siteBackground = undefined;
     $("#site-dialog").close();
@@ -765,27 +806,25 @@ document.querySelectorAll("dialog").forEach((dialog) => {
 });
 $("#service-dialog").addEventListener("close", () => {
   cancelIconRequest();
-  const destination = state.editorReturn;
-  state.editorReturn = null;
-  if (destination === "settings") openSettings();
-  else if (destination === "apps") openLibrary();
+  openLibrary({ organize: true, resume: true, focusSearch: false });
+  const edited = state.editing && cardViews.get($("#service-grid"))?.get(state.editing.id)?.element.querySelector<HTMLElement>(".edit-card");
+  (edited || $("#add-card")).focus({ preventScroll: true });
 });
 $("#login-dialog").addEventListener("close", () => { $("#password").value = ""; });
 document.addEventListener("contextmenu", (event) => {
-  if (event.shiftKey || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable], dialog"))) return;
+  // Links keep the browser menu for copying an address or choosing a window.
+  if (event.shiftKey || (event.target instanceof Element && event.target.closest("a, input, textarea, select, [contenteditable], dialog"))) return;
   event.preventDefault();
   openLibrary();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || document.querySelector("dialog[open]")) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.isComposing || event.key.length !== 1 || document.querySelector("dialog[open]")) return;
   const active = document.activeElement;
   if (active instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable)) return;
-  // Space keeps its native action on focused controls; "/" works from anywhere.
-  const space = event.key === " " && !event.shiftKey && !active?.closest("a, button, summary");
-  if (event.key === "/" || space) {
-    event.preventDefault();
-    openLibrary(true);
-  }
+  // Space keeps its native action on focused controls. Space and "/" open an empty search; other characters start one.
+  if (event.key === " " && (event.shiftKey || active?.closest("a, button, summary"))) return;
+  event.preventDefault();
+  openLibrary({ query: event.key === " " || event.key === "/" ? "" : event.key, focusSearch: true });
 });
 
 load();

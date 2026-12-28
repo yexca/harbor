@@ -13,9 +13,9 @@ The root [`AGENTS.md`](../../AGENTS.md) invariants apply here. Read the
 
 - The wallpaper, clock and date, and home service cards are the primary screen.
   Settings stays in the top-right corner, and management belongs in panels.
-- All apps opens through right-click, the bottom launcher, Settings, Space, or
-  `/`. Keep the final add tile and a touch and keyboard alternative to every
-  hover or right-click action.
+- All apps opens through a background right-click, the bottom launcher, Settings,
+  Space, `/`, or typing. Controls and the final add tile belong to its Edit mode.
+  Keep a touch and keyboard alternative to every hover or right-click action.
 - Maintain keyboard focus, accessible labels, touch access, responsive layouts,
   and reduced-motion support.
 

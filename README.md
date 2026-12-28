@@ -18,7 +18,7 @@ Node.js dependency.
 ## Features
 
 - Responsive service cards over a local wallpaper, with a large clock and date.
-- Right-click All apps panel, a final add tile, and keyboard/touch alternatives.
+- All apps panel with type-to-search, right-click, and keyboard/touch access.
 - Add, edit, delete, search, and choose which services appear on home.
 - Custom names, addresses, descriptions, and locally stored icons.
 - Website icon discovery, direct icon fetching, and image uploads.
@@ -48,8 +48,7 @@ docker compose up -d
 ```
 
 Open `http://localhost:7750` on the host, or its reachable address on another
-device. Use the top-right **Settings → Add a service**, or right-click and select
-the final **+** tile in **All apps**.
+device. Select **All apps** at the bottom of the page, then the **+** tile.
 
 To change the port or protect editing, create a `.env` file beside the Compose
 file (or copy [.env.example](.env.example)), set the values, and recreate the service:

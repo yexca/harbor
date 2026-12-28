@@ -7,10 +7,13 @@ current direction and constrain future UI changes.
 
 - Use a locally packaged full-screen background with enough contrast for text.
 - Place a large clock and a quieter English date above a grid of service cards.
-- Cards show an icon and name, with a short description or hostname as secondary
-  text. Keep generous spacing and a consistent rounded shape.
+- Cards show only an icon and name; the description and host stay in the tooltip.
+  Keep generous spacing and a consistent rounded shape.
 - Use restrained iOS-inspired glass surfaces, soft borders, and minimal shadows.
-- Put Settings in the top-right corner and a quiet All apps launcher at the bottom.
+  Tint glass over the background dark enough for white text to reach a 4.5:1
+  contrast on every built-in background.
+- Put Settings in the top-right corner. The quiet All apps launcher sits at the
+  bottom of the page, after the cards, and never covers them.
 - Keep search, add/edit/delete controls, statistics, and management toolbars out
   of the default home view.
 - An empty collection should explain how to add or choose apps without filling
@@ -18,20 +21,27 @@ current direction and constrain future UI changes.
 
 ## Panels and Actions
 
-- Right-click opens All apps. The bottom launcher, Settings, Space, and `/`
-  provide alternate entry points; editable text retains its normal context menu.
-  Space keeps its native action on a focused link or button.
-- All apps contains the complete collection and a final add tile. Search narrows
-  the collection; while it has focus, the first match is highlighted, arrow keys
-  move the highlight across the grid, and Enter opens it. Editing controls and
-  home selection live here.
-- Settings contains appearance, clock, background, management entry points,
-  and editing access. Keep it near its top-right trigger on larger screens.
+- Right-clicking the background opens All apps. The bottom launcher, Settings,
+  Space, and `/` provide alternate entry points, and typing on home starts a
+  search. Links and editable text retain their normal context menu. Space keeps
+  its native action on a focused link or button.
+- All apps opens as a plain launcher: a search box and icon tiles for the complete
+  collection. Edit adds addresses, home selection, editing controls, and a final
+  add tile; an empty collection shows the add tile without it.
+- Search has focus when All apps opens, except on touch devices, where it would
+  raise the on-screen keyboard. The first match is highlighted, arrow keys move
+  the highlight across the grid, and Enter opens it. Keep the search box in place
+  while results change.
+- Opening an app closes All apps. A modified click keeps it open.
+- Settings contains appearance, clock, background, Manage apps, Customize Harbor,
+  and editing access. Keep it near its top-right trigger on larger screens, and
+  keep instructions out of it.
 - Customize Harbor edits the shared title, page icon, and custom background with
-  the same explicit save/cancel pattern as the service editor. The Custom
-  background tile opens it until an image exists.
+  the same explicit save/cancel pattern as the service editor. Until an image
+  exists, the Custom background tile uploads one directly.
 - Add/edit forms use labeled fields, explicit save/cancel actions, an icon
-  preview, and Show on home. Return users to the panel that opened the editor.
+  preview, and Show on home. Closing the editor returns to All apps with the same
+  search and scroll position.
 - Explain failures near the action and preserve the entered form values.
 - Confirm deletion; hiding a card must never delete its service.
 

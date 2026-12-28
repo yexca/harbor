@@ -45,7 +45,8 @@ element IDs and API shapes are declared in `app.ts`, not derived from the markup
 or the Go types.
 For motion changes, also check rapid open/close, switching between Settings,
 All apps and the editor, nested delete cancellation, and reduced motion. Search
-must keep the home cards intact and retain the final add tile. Check both themes
+must keep the home cards intact and, in Edit mode, retain the final add tile.
+Check that closing the editor restores the search and scroll position. Check both themes
 and a narrow touch viewport; blur should remain confined to glass surfaces.
 In the service editor, focus and refocus Name, including an 80-character value,
 at narrow widths and short viewport heights. Only the form body should scroll
