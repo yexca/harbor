@@ -67,7 +67,7 @@ cards. Without a password, everyone can also edit it. Use a trusted network or
 reverse-proxy access control and HTTPS as appropriate for your deployment.
 
 Compose pulls `yexca/harbor:latest` from Docker Hub, with AMD64/ARM64 support.
-For a fixed release, change the image tag to `yexca/harbor:v0.1.0`.
+For a fixed release, change the image tag to `yexca/harbor:v0.2.0`.
 The container runs unprivileged with a read-only root filesystem and persistent
 `/data`, bind-mounted from `./data` beside the Compose file. Keep backups of
 the `data` directory (`services.json`, plus `site.json` and a background image

@@ -25,8 +25,8 @@ on another device. Set the port and optional editing password through
 [configuration](configuration.md).
 
 The default configuration pulls `yexca/harbor:latest` from Docker Hub.
-To pin a release, set `image: yexca/harbor:v0.1.0`. To use GHCR, set
-`image: ghcr.io/yexca/harbor:v0.1.0`; registry authentication may be required
+To pin a release, set `image: yexca/harbor:v0.2.0`. To use GHCR, set
+`image: ghcr.io/yexca/harbor:v0.2.0`; registry authentication may be required
 depending on package visibility. The host needs neither Go nor Node.js.
 The production image contains one executable and CA certificates on
 Alpine, and runs as UID/GID `10001:10001`.
